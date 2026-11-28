@@ -55,12 +55,15 @@ func main() {
 
 	// Special registration for the Ready event to handle retry logic.
 	s.AddHandler(func(s *discordgo.Session, _ *discordgo.Ready) {
+		ctx, span := telemetry.Tracer().Start(context.Background(), "discord.ready")
+		defer span.End()
+
 		retryMutex.Lock()
 		defer retryMutex.Unlock()
 
 		retryCount = 0
 
-		slog.Info("==========>  Bot is ready!")
+		slog.InfoContext(ctx, "==========>  Bot is ready!")
 
 		cache.SetSessionReady(true)
 
@@ -69,19 +72,25 @@ func main() {
 
 	// Special registration for the Resumed event to handle retry logic.
 	s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Resumed) {
+		ctx, span := telemetry.Tracer().Start(context.Background(), "discord.resumed")
+		defer span.End()
+
 		retryMutex.Lock()
 		defer retryMutex.Unlock()
 
 		retryCount = 0
 
-		slog.Info("==========>  Bot reconnected!")
+		slog.InfoContext(ctx, "==========>  Bot reconnected!")
 
 		cache.SetSessionReady(true)
 	})
 
 	// Special registration for the Disconnect event to handle retry logic..
 	disconnectHandler := s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Disconnect) {
-		slog.Info("==========>  Discord connection lost, waiting for reconnect...")
+		ctx, span := telemetry.Tracer().Start(context.Background(), "discord.disconnect")
+		defer span.End()
+
+		slog.InfoContext(ctx, "==========>  Discord connection lost, waiting for reconnect...")
 
 		cache.SetSessionReady(false)
 
@@ -90,7 +99,7 @@ func main() {
 
 		retryCount++
 		if retryCount > maxRetries {
-			slog.Info("Max retries reached, exiting...")
+			slog.InfoContext(ctx, "Max retries reached, exiting...")
 			stop()
 		}
 	})
