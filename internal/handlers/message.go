@@ -21,13 +21,24 @@ func HandleMessage(s *discordgo.Session, message *discordgo.MessageCreate) {
 	// Start span for message handling
 	tracer := telemetry.Tracer()
 
+	referencedMsgID := ""
+	if message.ReferencedMessage != nil {
+		referencedMsgID = message.ReferencedMessage.ID
+	}
+
 	ctx, span := tracer.Start(context.Background(), "message.handle",
 		trace.WithAttributes(
 			attribute.String("message.id", message.ID),
 			attribute.String("message.guild_id", message.GuildID),
 			attribute.String("message.channel_id", message.ChannelID),
 			attribute.String("message.author_id", message.Author.ID),
+			attribute.String("message.author_username", message.Author.Username),
 			attribute.Bool("message.is_bot", message.Author.Bot),
+			attribute.Int("message.type", int(message.Type)),
+			attribute.Int("message.content_length", len(message.Content)),
+			attribute.Bool("message.has_embeds", len(message.Embeds) > 0),
+			attribute.Bool("message.has_attachments", len(message.Attachments) > 0),
+			attribute.String("message.referenced_message_id", referencedMsgID),
 		),
 	)
 	defer span.End()

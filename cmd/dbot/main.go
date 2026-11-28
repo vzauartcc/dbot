@@ -37,7 +37,7 @@ func main() {
 	}
 
 	// Initialize telemetry first, then set up slog with the returned OTel handler
-	shutdown, otelHandler := telemetry.Init(ctx, "zau-dbot")
+	shutdown, otelHandler := telemetry.Init(ctx, cfg.OTELServiceName)
 	if shutdown != nil {
 		defer func() {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -71,7 +71,7 @@ func main() {
 
 		retryCount = 0
 
-		slog.InfoContext(ctx, "==========>  Bot is ready!")
+		slog.InfoContext(ctx, "Bot is ready!")
 
 		cache.SetSessionReady(true)
 
@@ -88,7 +88,7 @@ func main() {
 
 		retryCount = 0
 
-		slog.InfoContext(ctx, "==========>  Bot reconnected!")
+		slog.InfoContext(ctx, "Bot reconnected!")
 
 		cache.SetSessionReady(true)
 	})
@@ -98,7 +98,7 @@ func main() {
 		ctx, span := telemetry.Tracer().Start(context.Background(), "discord.disconnect")
 		defer span.End()
 
-		slog.InfoContext(ctx, "==========>  Discord connection lost, waiting for reconnect...")
+		slog.InfoContext(ctx, "Discord connection lost, waiting for reconnect...")
 
 		cache.SetSessionReady(false)
 
