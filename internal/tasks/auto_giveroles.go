@@ -11,6 +11,7 @@ import (
 	zauapi "github.com/vzauartcc/dbot/internal/api"
 	"github.com/vzauartcc/dbot/internal/api/models"
 	"github.com/vzauartcc/dbot/internal/cache"
+	"github.com/vzauartcc/dbot/internal/config"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -21,7 +22,14 @@ func (m *Manager) AutoGiveRoles(ctx context.Context) {
 		return
 	}
 
-	cfg, ok := models.GetConfig(helpers.GetMainDiscordServerID())
+	guildID, err := config.GetGuildID()
+	if err != nil {
+		slog.ErrorContext(ctx, "[AutoRoles] Failed to get guild ID", "error", err)
+
+		return
+	}
+
+	cfg, ok := models.GetConfig(guildID)
 	if !ok {
 		slog.InfoContext(ctx, "[AutoRoles] Skipping AutoGiveRoles due to no config")
 
@@ -50,7 +58,7 @@ func (m *Manager) AutoGiveRoles(ctx context.Context) {
 		userIDs[i] = user.DiscordID
 	}
 
-	members := m.FetchGuildMembers(helpers.GetMainDiscordServerID())
+	members := m.FetchGuildMembers(guildID)
 
 	membersByID := make(map[string]*discordgo.Member)
 	toRemove := make([]*discordgo.Member, 0)

@@ -14,7 +14,7 @@ import (
 
 	"github.com/cristalhq/jwt/v5"
 	"github.com/vzauartcc/dbot/internal/api/models"
-	helpers "github.com/vzauartcc/dbot/internal/utilities"
+	"github.com/vzauartcc/dbot/internal/config"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
@@ -29,12 +29,17 @@ var (
 type Client struct {
 	httpClient *http.Client
 	baseURL    string
+	apiKey     string
 }
 
 func Init() {
-	baseURL := helpers.GetAPIURL()
+	cfg, err := config.ParseConfig()
+	if err != nil {
+		slog.Error("Failed to parse config", "error", err)
+		panic(err)
+	}
 
-	u, err := url.Parse(baseURL)
+	u, err := url.Parse(cfg.APIURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		slog.Error("Invalid API URL", "error", err)
 		panic(err)
@@ -45,7 +50,8 @@ func Init() {
 			Timeout:   10 * time.Second,
 			Transport: otelhttp.NewTransport(http.DefaultTransport),
 		},
-		baseURL: baseURL,
+		baseURL: cfg.APIURL,
+		apiKey:  cfg.APIKey,
 	}
 }
 
@@ -100,7 +106,7 @@ func generateRequest[T any](
 }
 
 func generateJWT() string {
-	key := []byte(helpers.GetAPIKey())
+	key := []byte(instance.apiKey)
 
 	signer, err := jwt.NewSignerHS(jwt.HS256, key)
 	if err != nil {

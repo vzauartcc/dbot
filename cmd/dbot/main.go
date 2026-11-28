@@ -13,9 +13,9 @@ import (
 	zauapi "github.com/vzauartcc/dbot/internal/api"
 	"github.com/vzauartcc/dbot/internal/bot"
 	"github.com/vzauartcc/dbot/internal/cache"
+	"github.com/vzauartcc/dbot/internal/config"
 	"github.com/vzauartcc/dbot/internal/tasks"
 	"github.com/vzauartcc/dbot/internal/telemetry"
-	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
 var (
@@ -27,6 +27,14 @@ var (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Parse config early for validation
+	cfg, err := config.ParseConfig()
+	if err != nil {
+		slog.Error("Failed to parse config", "error", err)
+
+		return
+	}
 
 	// Initialize telemetry first, then set up slog with the returned OTel handler
 	shutdown, otelHandler := telemetry.Init(ctx, "zau-dbot")
@@ -44,7 +52,7 @@ func main() {
 
 	zauapi.Init()
 
-	s, err := discordgo.New("Bot " + helpers.GetBotToken())
+	s, err := discordgo.New("Bot " + cfg.BotToken)
 	if err != nil {
 		slog.Error("Invalid bot parameters", "error", err)
 
@@ -109,7 +117,7 @@ func main() {
 		discordgo.IntentMessageContent | discordgo.IntentGuildMessageReactions |
 		discordgo.IntentDirectMessages | discordgo.IntentDirectMessageReactions
 
-	if helpers.GetIsDevEnvironment() {
+	if cfg.IsDev() {
 		s.LogLevel = discordgo.LogInformational
 	} else {
 		s.LogLevel = discordgo.LogWarning

@@ -6,11 +6,19 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/vzauartcc/dbot/internal/commands"
+	"github.com/vzauartcc/dbot/internal/config"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
 func RegisterCommands(s *discordgo.Session) {
-	guildID := helpers.GetMainDiscordServerID()
+	cfg, err := config.ParseConfig()
+	if err != nil {
+		slog.Error("Failed to parse config for command registration", "error", err)
+
+		return
+	}
+
+	guildID := cfg.DiscordServerID
 	if strings.TrimSpace(guildID) == "" {
 		slog.Info("Skipping command registration due to missing DISCORD_SERVER_ID")
 

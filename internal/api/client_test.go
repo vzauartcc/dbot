@@ -243,9 +243,12 @@ func TestGetStaffSuccess(t *testing.T) {
 // Test JWT generation.
 func TestGenerateJWT(t *testing.T) {
 	t.Setenv("LOCAL_DEV_ENVIRONMENT", "true")
+	t.Setenv("ZAU_API_URL", "http://localhost")
 
 	testKey := "super-secret-test-key"
 	t.Setenv("ZAU_API_KEY", testKey)
+
+	Init()
 
 	tokenStr := generateJWT()
 
