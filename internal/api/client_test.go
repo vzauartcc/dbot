@@ -1,6 +1,7 @@
 package zauapi
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
@@ -39,7 +40,7 @@ func TestGetUsersSuccess(t *testing.T) {
 
 	client := GetClient()
 
-	got, err := client.GetUsers()
+	got, err := client.GetUsers(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v\n", err)
 	}
@@ -73,7 +74,7 @@ func TestGetUsersBadStatus(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetUsers()
+	_, err := GetClient().GetUsers(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "api returned bad status") {
 		t.Fatalf("expected ErrStatusCode error, got %v\n", err)
 	}
@@ -91,7 +92,7 @@ func TestGetUsersBadJSON(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetUsers()
+	_, err := GetClient().GetUsers(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "api returned invalid json") {
 		t.Fatalf("expected ErrDecoding error, got %v\n", err)
 	}
@@ -115,7 +116,7 @@ func TestGetUserByIDSuccess(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	got, err := GetClient().GetUserByID("2")
+	got, err := GetClient().GetUserByID(context.Background(), "2")
 	if err != nil {
 		t.Fatalf("unexpected error: %v\n", err)
 	}
@@ -143,7 +144,7 @@ func TestGetUserByIDBadStatus(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetUserByID("2")
+	_, err := GetClient().GetUserByID(context.Background(), "2")
 	if err == nil || !strings.Contains(err.Error(), "api returned bad status") {
 		t.Fatalf("expected ErrStatusCode, got %v\n", err)
 	}
@@ -170,7 +171,7 @@ func TestGetIronMicSuccess(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetIronMic()
+	_, err := GetClient().GetIronMic(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v\n", err)
 	}
@@ -199,7 +200,7 @@ func TestGetOnlineATCSuccess(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetOnlineATC()
+	_, err := GetClient().GetOnlineATC(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v\n", err)
 	}
@@ -228,7 +229,7 @@ func TestGetStaffSuccess(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetStaff()
+	_, err := GetClient().GetStaff(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v\n", err)
 	}

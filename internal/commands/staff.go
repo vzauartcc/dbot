@@ -1,7 +1,8 @@
 package commands
 
 import (
-	"log"
+	"context"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -16,16 +17,17 @@ var Staff = &discordgo.ApplicationCommand{
 	Description: "List staff",
 }
 
-func StaffHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
+func StaffHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if !helpers.SendThinking(s, i, "staff", true) {
 		return
 	}
 
-	staff, err := zauapi.GetClient().GetStaff()
+	staff, err := zauapi.GetClient().GetStaff(ctx)
 	if err != nil {
-		log.Printf("Error getting staff members: %v\n", err)
+		slog.ErrorContext(ctx, "Error getting staff members", "error", err)
 
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i.Interaction,
 			"staff",
@@ -41,10 +43,9 @@ func StaffHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		Embeds: []*discordgo.MessageEmbed{embed},
 	})
 	if err != nil {
-		log.Printf(
-			"Error sending success response for /staff for %s: %v\n",
-			helpers.GetMemberName(i.Member),
-			err,
+		slog.ErrorContext(ctx, "Error sending success response for /staff",
+			"member", helpers.GetMemberName(i.Member),
+			"error", err,
 		)
 	}
 }

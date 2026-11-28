@@ -2,17 +2,19 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 	zauapi "github.com/vzauartcc/dbot/internal/api"
 	"github.com/vzauartcc/dbot/internal/bot"
 	"github.com/vzauartcc/dbot/internal/cache"
 	"github.com/vzauartcc/dbot/internal/tasks"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -26,11 +28,25 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Initialize telemetry first, then set up slog with the returned OTel handler
+	shutdown, otelHandler := telemetry.Init(ctx, "zau-dbot")
+	if shutdown != nil {
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			_ = shutdown(shutdownCtx) // Ignore flush errors per spec
+		}()
+	}
+
+	// Set up slog with fan-out to stdout and OTLP (after telemetry.Init so OTel handler captures correct provider)
+	slog.SetDefault(slog.New(telemetry.NewOTelMultiHandler(otelHandler)))
+
 	zauapi.Init()
 
 	s, err := discordgo.New("Bot " + helpers.GetBotToken())
 	if err != nil {
-		log.Println("Invalid bot parameters: ", err)
+		slog.Error("Invalid bot parameters", "error", err)
 
 		return
 	}
@@ -44,7 +60,7 @@ func main() {
 
 		retryCount = 0
 
-		log.Println("==========>  Bot is ready!")
+		slog.Info("==========>  Bot is ready!")
 
 		cache.SetSessionReady(true)
 
@@ -58,14 +74,14 @@ func main() {
 
 		retryCount = 0
 
-		log.Println("==========>  Bot reconnected!")
+		slog.Info("==========>  Bot reconnected!")
 
 		cache.SetSessionReady(true)
 	})
 
 	// Special registration for the Disconnect event to handle retry logic..
 	disconnectHandler := s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Disconnect) {
-		log.Println("==========>  Discord connection lost, waiting for reconnect...")
+		slog.Info("==========>  Discord connection lost, waiting for reconnect...")
 
 		cache.SetSessionReady(false)
 
@@ -74,7 +90,7 @@ func main() {
 
 		retryCount++
 		if retryCount > maxRetries {
-			log.Printf("Max retries reached, exiting...")
+			slog.Info("Max retries reached, exiting...")
 			stop()
 		}
 	})
@@ -92,12 +108,12 @@ func main() {
 
 	err = cache.ConnectRedis(ctx)
 	if err != nil {
-		log.Printf("Error connecting to Redis: %v\n", err)
+		slog.Error("Error connecting to Redis", "error", err)
 	}
 
 	err = s.Open()
 	if err != nil {
-		log.Printf("Error opening bot connection: %s\n", err)
+		slog.Error("Error opening bot connection", "error", err)
 
 		return
 	}
@@ -109,7 +125,7 @@ func main() {
 
 	runner.Start()
 
-	log.Printf("Tasks running: %d\n", len(runner.Entries()))
+	slog.Info("Tasks running", "count", len(runner.Entries()))
 
 	<-ctx.Done()
 
@@ -119,14 +135,14 @@ func main() {
 
 	<-stopCtx.Done()
 
-	log.Println("Shutting down...")
+	slog.Info("Shutting down...")
 
 	cache.DisconnectRedis()
 
 	err = bot.UnregisterCommands(s)
 	if err != nil {
-		log.Printf("Error deleting application commands: %v\n", err)
+		slog.Error("Error deleting application commands", "error", err)
 	}
 
-	log.Println("Application commands deleted!")
+	slog.Info("Application commands deleted!")
 }

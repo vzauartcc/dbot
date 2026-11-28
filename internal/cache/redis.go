@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -109,22 +109,22 @@ func SetReminderMessage(channelID string, messageID string) error {
 
 func StartRedisQueue(s *discordgo.Session) {
 	if strings.TrimSpace(helpers.GetMainDiscordServerID()) == "" {
-		log.Println("Redis queue skipped due to no DISCORD_SERVER_ID")
+		slog.Info("Redis queue skipped due to no DISCORD_SERVER_ID")
 
 		return
 	}
 
-	log.Println("Listening for Discord link events...")
+	slog.Info("Listening for Discord link events...")
 
 	for {
 		if instance == nil || instance.client == nil {
-			log.Println("Redis queue aborted due to no Redis connection")
+			slog.Info("Redis queue aborted due to no Redis connection")
 
 			return
 		}
 
 		if !sessionReady.Load() {
-			log.Println("Session not ready, waiting for reconnect...")
+			slog.Info("Session not ready, waiting for reconnect...")
 			time.Sleep(5 * time.Second)
 
 			continue
@@ -134,12 +134,12 @@ func StartRedisQueue(s *discordgo.Session) {
 			Result()
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				log.Println("Redis queue stopped, context closed")
+				slog.Info("Redis queue stopped, context closed")
 
 				return
 			}
 
-			log.Printf("Error during Redis queue: %v\n", err)
+			slog.Error("Error during Redis queue", "error", err)
 
 			continue
 		}
@@ -154,7 +154,7 @@ func StartRedisQueue(s *discordgo.Session) {
 
 		cfg, ok := models.GetConfig(helpers.GetMainDiscordServerID())
 		if !ok {
-			log.Printf("Skipping %s due to missing config.\n", queueName)
+			slog.Info("Skipping due to missing config", "queue", queueName)
 
 			continue
 		}
@@ -169,23 +169,23 @@ func StartRedisQueue(s *discordgo.Session) {
 		case "dbot:remove_discord_user":
 			handleUserRemove(s, result[1], cfg)
 		default:
-			log.Printf("Unknown queue event: %s\n", queueName)
+			slog.Warn("Unknown queue event", "queue", queueName)
 		}
 	}
 }
 
 func handleConfigUpdate() {
-	log.Println("Received config update event, reloading...")
+	slog.Info("Received config update event, reloading...")
 
-	cfgs, err := zauapi.GetClient().GetConfigs()
+	cfgs, err := zauapi.GetClient().GetConfigs(context.Background())
 	if err != nil {
-		log.Printf("Error getting bot configurations: %v\n", err)
+		slog.Error("Error getting bot configurations", "error", err)
 
 		return
 	}
 
 	for _, cfg := range cfgs {
-		log.Println("Caching config for guild", cfg.GuildID)
+		slog.Info("Caching config for guild", "guild_id", cfg.GuildID)
 
 		models.CacheConfig(cfg)
 	}
@@ -196,7 +196,7 @@ func handleStudentAssignment(s *discordgo.Session, data string, cfg *models.Conf
 
 	err := json.Unmarshal([]byte(data), &assignment)
 	if err != nil {
-		log.Printf("Error unmarshaling JSON data for student_assignment queue: %v\n", err)
+		slog.Error("Error unmarshaling JSON data for student_assignment queue", "error", err)
 
 		return
 	}
@@ -217,7 +217,7 @@ func handleUserUpdate(s *discordgo.Session, data string, cfg *models.Config) {
 
 	err := json.Unmarshal([]byte(data), &user)
 	if err != nil {
-		log.Printf("Error unmarshaling JSON data for queue: %v\n", err)
+		slog.Error("Error unmarshaling JSON data for queue", "error", err)
 
 		return
 	}
@@ -226,19 +226,17 @@ func handleUserUpdate(s *discordgo.Session, data string, cfg *models.Config) {
 		return
 	}
 
-	log.Printf(
-		"Processing user update for %s %s (%s)\n",
-		user.FirstName,
-		user.LastName,
-		user.DiscordID,
+	slog.Info("Processing user update",
+		"first_name", user.FirstName,
+		"last_name", user.LastName,
+		"discord_id", user.DiscordID,
 	)
 
 	member, err := helpers.GuildMember(s, helpers.GetMainDiscordServerID(), user.DiscordID)
 	if err != nil {
-		log.Printf(
-			"[Redis Role Sync] Error getting member for %s: %v\n",
-			user.DiscordID,
-			err,
+		slog.Error("[Redis Role Sync] Error getting member",
+			"discord_id", user.DiscordID,
+			"error", err,
 		)
 
 		return
@@ -248,7 +246,10 @@ func handleUserUpdate(s *discordgo.Session, data string, cfg *models.Config) {
 
 	errs := helpers.ExchangeRoles(s, member, cfg, rolesToGive, "Redis Role Sync")
 	if len(errs) != 0 {
-		log.Printf("Error processing Redis Role Sync for %s: %v\n", user.DiscordID, errs)
+		slog.Error("Error processing Redis Role Sync",
+			"discord_id", user.DiscordID,
+			"errors", errs,
+		)
 	}
 }
 
@@ -256,7 +257,7 @@ func handleUserAdd(s *discordgo.Session, data string, cfg *models.Config) {
 	syncRole := findSyncRole(cfg)
 
 	if syncRole == "" {
-		log.Println("No sync role found in configuration")
+		slog.Info("No sync role found in configuration")
 
 		return
 	}
@@ -265,13 +266,13 @@ func handleUserAdd(s *discordgo.Session, data string, cfg *models.Config) {
 
 	err := json.Unmarshal([]byte(data), &user)
 	if err != nil {
-		log.Printf("Error unmarshaling JSON data for queue: %v\n", err)
+		slog.Error("Error unmarshaling JSON data for queue", "error", err)
 
 		return
 	}
 
 	if strings.TrimSpace(user.ID) == "" {
-		log.Println("Skipping new_discord_user due to no Discord ID")
+		slog.Info("Skipping new_discord_user due to no Discord ID")
 
 		return
 	}
@@ -280,16 +281,14 @@ func handleUserAdd(s *discordgo.Session, data string, cfg *models.Config) {
 
 	// User is already a member.
 	if err == nil {
-		log.Printf(
-			"Skipping auto-join for %q: Already in guild.\n",
-			strings.ReplaceAll(helpers.GetMemberName(member), "\n", ""),
+		slog.Info("Skipping auto-join: already in guild",
+			"member", strings.ReplaceAll(helpers.GetMemberName(member), "\n", ""),
 		)
 
 		err = helpers.GuildMemberRoleAdd(s, cfg.GuildID, user.ID, syncRole, nil)
 		if err != nil {
-			log.Printf(
-				"Error adding sync role during link event to %s",
-				helpers.GetMemberName(member),
+			slog.Error("Error adding sync role during link event",
+				"member", helpers.GetMemberName(member),
 			)
 		}
 
@@ -309,12 +308,15 @@ func handleUserAdd(s *discordgo.Session, data string, cfg *models.Config) {
 		},
 	)
 	if err != nil {
-		log.Printf("Error auto-joining %s to guild: %v\n", user.ID, err)
+		slog.Error("Error auto-joining to guild",
+			"user_id", user.ID,
+			"error", err,
+		)
 
 		return
 	}
 
-	log.Printf("Joined %s to the guild!\n", user.ID)
+	slog.Info("Joined user to the guild", "user_id", user.ID)
 }
 
 func handleUserRemove(s *discordgo.Session, data string, cfg *models.Config) {
@@ -322,13 +324,13 @@ func handleUserRemove(s *discordgo.Session, data string, cfg *models.Config) {
 
 	err := json.Unmarshal([]byte(data), &user)
 	if err != nil {
-		log.Printf("Error unmarshaling JSON data for queue: %v\n", err)
+		slog.Error("Error unmarshaling JSON data for queue", "error", err)
 
 		return
 	}
 
 	if strings.TrimSpace(user.ID) == "" {
-		log.Println("Skipping remove_discord_user due to no Discord ID")
+		slog.Info("Skipping remove_discord_user due to no Discord ID")
 
 		return
 	}
@@ -336,7 +338,7 @@ func handleUserRemove(s *discordgo.Session, data string, cfg *models.Config) {
 	member, err := helpers.GuildMember(s, helpers.GetMainDiscordServerID(), user.ID)
 	if err != nil {
 		// User is not in guild.
-		log.Printf("Skipping remove 'sync' role for %s: Not in guild.", user.ID)
+		slog.Info("Skipping remove 'sync' role: Not in guild", "user_id", user.ID)
 
 		return
 	}
@@ -351,9 +353,9 @@ func handleUserRemove(s *discordgo.Session, data string, cfg *models.Config) {
 			syncRole,
 		)
 		if err != nil {
-			log.Printf(
-				"Error removing 'sync' role from %s: %v\n",
-				strings.ReplaceAll(helpers.GetMemberName(member), "\n", ""), err,
+			slog.Error("Error removing 'sync' role",
+				"member", strings.ReplaceAll(helpers.GetMemberName(member), "\n", ""),
+				"error", err,
 			)
 		}
 	}

@@ -1,8 +1,9 @@
 package commands
 
 import (
+	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -37,7 +38,7 @@ var CreateInstructorChannel = &discordgo.ApplicationCommand{
 	},
 }
 
-func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
+func CreateInstructorChannelHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if !helpers.SendThinking(s, i, "create-instructor-channel", true) {
 		return
 	}
@@ -46,6 +47,7 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 	if !slices.Contains(i.Member.Roles, "1215950778120933467") &&
 		!slices.Contains(i.Member.Roles, "485491894168584202") {
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i.Interaction,
 			"create-instructor-channel",
@@ -57,7 +59,7 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 
 	userOption := i.ApplicationCommandData().GetOption("user")
 	if userOption == nil {
-		sendFollowUpMessage(s, i.Interaction, "create-instructor-channel", "User is required.")
+		sendFollowUpMessage(ctx, s, i.Interaction, "create-instructor-channel", "User is required.")
 
 		return
 	}
@@ -67,6 +69,7 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 	targetInstructor, err := helpers.GuildMember(s, i.GuildID, targetUser.ID)
 	if err != nil {
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i.Interaction,
 			"create-instructor-channel",
@@ -79,6 +82,7 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 	inputOI := i.ApplicationCommandData().GetOption("operating-initials")
 	if inputOI == nil {
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i.Interaction,
 			"create-instructor-channel",
@@ -92,6 +96,7 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 
 	if instructorOI == "" || len(instructorOI) != 2 {
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i.Interaction,
 			"create-instructor-channel",
@@ -103,7 +108,7 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 
 	inputCID := i.ApplicationCommandData().GetOption("cid")
 	if inputCID == nil {
-		sendFollowUpMessage(s, i.Interaction, "create-instructor-channel", "CID is required.")
+		sendFollowUpMessage(ctx, s, i.Interaction, "create-instructor-channel", "CID is required.")
 
 		return
 	}
@@ -112,7 +117,7 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 
 	// Founder CIDs start at 800001, not possible to be less than a founder.
 	if instructorCID < 800000 {
-		sendFollowUpMessage(s, i.Interaction, "create-instructor-channel", "Invalid CID.")
+		sendFollowUpMessage(ctx, s, i.Interaction, "create-instructor-channel", "Invalid CID.")
 
 		return
 	}
@@ -121,6 +126,7 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 
 	if len(instructorName) < 2 {
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i.Interaction,
 			"create-instructor-channel",
@@ -137,13 +143,13 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 		Permissions: int64Ptr(0),
 	})
 	if err != nil {
-		log.Printf(
-			"Error creating instructor student role for %s: %v\n",
-			targetInstructor.Nick,
-			err,
+		slog.ErrorContext(ctx, "Error creating instructor student role",
+			"instructor", targetInstructor.Nick,
+			"error", err,
 		)
 
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i.Interaction,
 			"create-instructor-channel",
@@ -154,6 +160,7 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 	}
 
 	createdChannel := createChannel(
+		ctx,
 		s,
 		i.Interaction,
 		targetInstructor,
@@ -165,7 +172,7 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 		return
 	}
 
-	log.Println("Created instructor channel", createdChannel.ID)
+	slog.InfoContext(ctx, "Created instructor channel", "channel_id", createdChannel.ID)
 
 	_, err = helpers.FollowupMessageCreate(s, i.Interaction, true, &discordgo.WebhookParams{
 		Content: fmt.Sprintf(
@@ -176,15 +183,15 @@ func CreateInstructorChannelHandler(s *discordgo.Session, i *discordgo.Interacti
 		Flags: discordgo.MessageFlagsEphemeral,
 	})
 	if err != nil {
-		log.Printf(
-			"Error sending success response of /create-instructor-channel for %s: %v\n",
-			i.User.ID,
-			err,
+		slog.ErrorContext(ctx, "Error sending success response of /create-instructor-channel",
+			"user_id", i.User.ID,
+			"error", err,
 		)
 	}
 }
 
 func createChannel(
+	ctx context.Context,
 	s *discordgo.Session,
 	i *discordgo.Interaction,
 	instructor *discordgo.Member,
@@ -251,14 +258,21 @@ func createChannel(
 		},
 	)
 	if err != nil {
-		log.Printf("Error creating instructor text channel for %s: %v\n", instructor.Nick, err)
+		slog.ErrorContext(ctx, "Error creating instructor text channel",
+			"instructor", instructor.Nick,
+			"error", err,
+		)
 
 		err := helpers.GuildRoleDelete(s, i.GuildID, role.ID)
 		if err != nil {
-			log.Printf("Error deleting %s role: %v\n", role.Name, err)
+			slog.ErrorContext(ctx, "Error deleting role",
+				"role", role.Name,
+				"error", err,
+			)
 		}
 
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i,
 			"create-instructor-channel",
@@ -275,10 +289,9 @@ func createChannel(
 		Position: new(13),
 	})
 	if err != nil {
-		log.Printf(
-			"Error sorting newly created instructor text channel %s: %v\n",
-			instructor.Nick,
-			err,
+		slog.ErrorContext(ctx, "Error sorting newly created instructor text channel",
+			"instructor", instructor.Nick,
+			"error", err,
 		)
 	}
 

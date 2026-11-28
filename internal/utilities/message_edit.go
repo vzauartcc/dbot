@@ -1,7 +1,7 @@
 package helpers
 
 import (
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -26,7 +26,10 @@ func TryMessageEdit(s *discordgo.Session, edit *discordgo.MessageEdit, msg strin
 			break
 		}
 
-		log.Printf("Retrying %s message edit due to error: %v\n", msg, err)
+		slog.Warn("Retrying message edit due to error",
+			"message", msg,
+			"error", err,
+		)
 	}
 
 	return err

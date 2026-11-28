@@ -1,0 +1,68 @@
+package telemetry
+
+import (
+	"context"
+	"log/slog"
+	"os"
+)
+
+// MultiHandler is a slog.Handler that forwards to multiple handlers.
+type MultiHandler struct {
+	handlers []slog.Handler
+}
+
+// NewMultiHandler creates a MultiHandler with the given handlers.
+func NewMultiHandler(handlers ...slog.Handler) *MultiHandler {
+	return &MultiHandler{handlers: handlers}
+}
+
+// NewOTelMultiHandler creates a MultiHandler with stdout and OTLP handlers.
+func NewOTelMultiHandler(otelHandler slog.Handler) *MultiHandler {
+	stdoutHandler := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	})
+
+	if otelHandler != nil {
+		return NewMultiHandler(stdoutHandler, otelHandler)
+	}
+
+	return NewMultiHandler(stdoutHandler)
+}
+
+func (h *MultiHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	for _, handler := range h.handlers {
+		if handler.Enabled(ctx, level) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (h *MultiHandler) Handle(ctx context.Context, record slog.Record) error {
+	for _, handler := range h.handlers {
+		if handler.Enabled(ctx, record.Level) {
+			_ = handler.Handle(ctx, record)
+		}
+	}
+
+	return nil
+}
+
+func (h *MultiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	newHandlers := make([]slog.Handler, len(h.handlers))
+	for i, handler := range h.handlers {
+		newHandlers[i] = handler.WithAttrs(attrs)
+	}
+
+	return &MultiHandler{handlers: newHandlers}
+}
+
+func (h *MultiHandler) WithGroup(name string) slog.Handler {
+	newHandlers := make([]slog.Handler, len(h.handlers))
+	for i, handler := range h.handlers {
+		newHandlers[i] = handler.WithGroup(name)
+	}
+
+	return &MultiHandler{handlers: newHandlers}
+}

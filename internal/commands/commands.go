@@ -1,13 +1,14 @@
 package commands
 
 import (
-	"log"
+	"context"
+	"log/slog"
 
 	"github.com/bwmarrin/discordgo"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
-type HandlerFunc func(s *discordgo.Session, i *discordgo.InteractionCreate)
+type HandlerFunc func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate)
 
 var AllCommands = []*discordgo.ApplicationCommand{
 	CID,
@@ -37,6 +38,7 @@ func int64Ptr(v int64) *int64 {
 }
 
 func sendFollowUpMessage(
+	ctx context.Context,
 	s *discordgo.Session,
 	i *discordgo.Interaction,
 	command, content string,
@@ -46,11 +48,10 @@ func sendFollowUpMessage(
 		Flags:   discordgo.MessageFlagsEphemeral,
 	})
 	if err != nil {
-		log.Printf(
-			"Error sending failure response of /%s for %s: %v\n",
-			command,
-			helpers.GetMemberName(i.Member),
-			err,
+		slog.ErrorContext(ctx, "Error sending failure response",
+			"command", command,
+			"member", helpers.GetMemberName(i.Member),
+			"error", err,
 		)
 	}
 }

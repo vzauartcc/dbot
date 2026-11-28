@@ -1,8 +1,9 @@
 package commands
 
 import (
+	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"slices"
 
 	"github.com/bwmarrin/discordgo"
@@ -23,20 +24,20 @@ var GiveRoles = &discordgo.ApplicationCommand{
 	Description: "Get roles",
 }
 
-func GetRolesHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
+func GetRolesHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if !helpers.SendThinking(s, i, "getroles", false) {
 		return
 	}
 
 	cfg, ok := models.GetConfig(i.GuildID)
 	if !ok {
-		log.Printf(
-			"%s used the /getroles command in an unsupported guild: %s",
-			helpers.GetMemberName(i.Member),
-			i.GuildID,
+		slog.InfoContext(ctx, "User used /getroles in unsupported guild",
+			"member", helpers.GetMemberName(i.Member),
+			"guild_id", i.GuildID,
 		)
 
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i.Interaction,
 			"getroles",
@@ -46,9 +47,10 @@ func GetRolesHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		return
 	}
 
-	user, err := zauapi.GetClient().GetUserByID(i.Member.User.ID)
+	user, err := zauapi.GetClient().GetUserByID(ctx, i.Member.User.ID)
 	if err != nil {
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i.Interaction,
 			"getroles",
@@ -62,12 +64,16 @@ func GetRolesHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 
 	errs := helpers.ExchangeRoles(s, i.Member, cfg, rolesToGive, "/getroles Command")
 	if len(errs) != 0 {
-		log.Printf("Error processing /getroles for %s: %v\n", i.Member.User.ID, errs)
+		slog.ErrorContext(ctx, "Error processing /getroles",
+			"user_id", i.Member.User.ID,
+			"errors", errs,
+		)
 
 		if slices.Contains(errs, helpers.ErrNoChanges) {
-			sendFollowUpMessage(s, i.Interaction, "getroles", "Roles synced! (No changes)")
+			sendFollowUpMessage(ctx, s, i.Interaction, "getroles", "Roles synced! (No changes)")
 		} else {
 			sendFollowUpMessage(
+				ctx,
 				s,
 				i.Interaction,
 				"getroles",
@@ -80,16 +86,18 @@ func GetRolesHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 			Flags:   discordgo.MessageFlagsEphemeral,
 		})
 		if err != nil {
-			log.Printf(
-				"Error sending success of /getroles for %s: %v\n",
-				helpers.GetMemberName(i.Member),
-				err,
+			slog.ErrorContext(ctx, "Error sending success of /getroles",
+				"member", helpers.GetMemberName(i.Member),
+				"error", err,
 			)
 		}
 
 		err = helpers.SetNickname(s, i.Member, user)
 		if err != nil {
-			log.Printf("Error updating nickname of %s: %v\n", helpers.GetMemberName(i.Member), err)
+			slog.ErrorContext(ctx, "Error updating nickname",
+				"member", helpers.GetMemberName(i.Member),
+				"error", err,
+			)
 		}
 	}
 }

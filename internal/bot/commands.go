@@ -1,7 +1,7 @@
 package bot
 
 import (
-	"log"
+	"log/slog"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -12,20 +12,20 @@ import (
 func RegisterCommands(s *discordgo.Session) {
 	guildID := helpers.GetMainDiscordServerID()
 	if strings.TrimSpace(guildID) == "" {
-		log.Println("Skipping command registration due to missing DISCORD_SERVER_ID")
+		slog.Info("Skipping command registration due to missing DISCORD_SERVER_ID")
 
 		return
 	}
 
-	log.Println("Registering commands...")
+	slog.Info("Registering commands...")
 
 	for _, cmd := range commands.AllCommands {
 		_, err := helpers.ApplicationCommandCreate(s, guildID, cmd)
 		if err != nil {
-			log.Printf("Error registering command /%s: %v\n", cmd.Name, err)
+			slog.Error("Error registering command", "command", cmd.Name, "error", err)
 		}
 
-		log.Printf("Registered /%s\n", cmd.Name)
+		slog.Info("Registered command", "command", cmd.Name)
 	}
 }
 

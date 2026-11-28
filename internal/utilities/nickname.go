@@ -1,7 +1,7 @@
 package helpers
 
 import (
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -21,7 +21,10 @@ func SetNickname(s *discordgo.Session, member *discordgo.Member, user models.Use
 	})
 
 	if newNick != member.Nick && !isStaff {
-		log.Printf("Updating nickname for %s to: \"%s\"\n", GetMemberName(member), newNick)
+		slog.Info("Updating nickname",
+			"member", GetMemberName(member),
+			"new_nick", newNick,
+		)
 
 		err = GuildMemberNickname(s, member.GuildID, member.User.ID, newNick)
 	}

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -15,6 +15,7 @@ import (
 	"github.com/cristalhq/jwt/v5"
 	"github.com/vzauartcc/dbot/internal/api/models"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 var (
@@ -35,12 +36,16 @@ func Init() {
 
 	u, err := url.Parse(baseURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		log.Panicf("Invalid API URL: %v\n", err)
+		slog.Error("Invalid API URL", "error", err)
+		panic(err)
 	}
 
 	instance = &Client{
-		httpClient: &http.Client{Timeout: 10 * time.Second},
-		baseURL:    baseURL,
+		httpClient: &http.Client{
+			Timeout:   10 * time.Second,
+			Transport: otelhttp.NewTransport(http.DefaultTransport),
+		},
+		baseURL: baseURL,
 	}
 }
 
@@ -49,6 +54,7 @@ func GetClient() *Client {
 }
 
 func generateRequest[T any](
+	ctx context.Context,
 	method string,
 	url string,
 	body io.Reader,
@@ -56,7 +62,7 @@ func generateRequest[T any](
 	var result T
 
 	req, err := http.NewRequestWithContext(
-		context.Background(),
+		ctx,
 		method,
 		instance.baseURL+url,
 		body,
@@ -98,7 +104,7 @@ func generateJWT() string {
 
 	signer, err := jwt.NewSignerHS(jwt.HS256, key)
 	if err != nil {
-		log.Printf("Error generate JWT: %v\n", err)
+		slog.Error("Error generating JWT", "error", err)
 
 		return ""
 	}
@@ -112,7 +118,7 @@ func generateJWT() string {
 
 	token, err := builder.Build(claims)
 	if err != nil {
-		log.Printf("Error signing JWT: %v\n", err)
+		slog.Error("Error signing JWT", "error", err)
 
 		return ""
 	}
@@ -120,35 +126,35 @@ func generateJWT() string {
 	return token.String()
 }
 
-func (c *Client) GetUsers() ([]models.User, error) {
-	return generateRequest[[]models.User]("GET", "/discord/bot/users", nil)
+func (c *Client) GetUsers(ctx context.Context) ([]models.User, error) {
+	return generateRequest[[]models.User](ctx, "GET", "/discord/bot/users", nil)
 }
 
-func (c *Client) GetUserByID(id string) (models.User, error) {
-	return generateRequest[models.User]("GET", "/discord/bot/user/"+id, nil)
+func (c *Client) GetUserByID(ctx context.Context, id string) (models.User, error) {
+	return generateRequest[models.User](ctx, "GET", "/discord/bot/user/"+id, nil)
 }
 
-func (c *Client) GetIronMic() (models.IronMicResponse, error) {
-	return generateRequest[models.IronMicResponse]("GET", "/discord/bot/ironmic", nil)
+func (c *Client) GetIronMic(ctx context.Context) (models.IronMicResponse, error) {
+	return generateRequest[models.IronMicResponse](ctx, "GET", "/discord/bot/ironmic", nil)
 }
 
-func (c *Client) GetOnlineATC() (models.OnlineData, error) {
-	return generateRequest[models.OnlineData]("GET", "/online", nil)
+func (c *Client) GetOnlineATC(ctx context.Context) (models.OnlineData, error) {
+	return generateRequest[models.OnlineData](ctx, "GET", "/online", nil)
 }
 
-func (c *Client) GetStaff() (models.Staff, error) {
-	return generateRequest[models.Staff]("GET", "/controller/staff", nil)
+func (c *Client) GetStaff(ctx context.Context) (models.Staff, error) {
+	return generateRequest[models.Staff](ctx, "GET", "/controller/staff", nil)
 }
 
-func (c *Client) GetConfig(guildID string) (models.Config, error) {
-	return generateRequest[models.Config]("GET", "/discord/bot/config/"+guildID, nil)
+func (c *Client) GetConfig(ctx context.Context, guildID string) (models.Config, error) {
+	return generateRequest[models.Config](ctx, "GET", "/discord/bot/config/"+guildID, nil)
 }
 
-func (c *Client) GetConfigs() ([]models.Config, error) {
-	return generateRequest[[]models.Config]("GET", "/discord/bot/configs", nil)
+func (c *Client) GetConfigs(ctx context.Context) ([]models.Config, error) {
+	return generateRequest[[]models.Config](ctx, "GET", "/discord/bot/configs", nil)
 }
 
-func (c *Client) UpdateConfig(guildID string, config *models.Config) (*models.Config, error) {
+func (c *Client) UpdateConfig(ctx context.Context, guildID string, config *models.Config) (*models.Config, error) {
 	buf := new(bytes.Buffer)
 
 	err := json.NewEncoder(buf).Encode(&models.ConfigUpdate{
@@ -159,5 +165,5 @@ func (c *Client) UpdateConfig(guildID string, config *models.Config) (*models.Co
 		return config, err
 	}
 
-	return generateRequest[*models.Config]("PATCH", "/discord/bot/config/"+guildID, buf)
+	return generateRequest[*models.Config](ctx, "PATCH", "/discord/bot/config/"+guildID, buf)
 }

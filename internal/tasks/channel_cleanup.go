@@ -1,7 +1,8 @@
 package tasks
 
 import (
-	"log"
+	"context"
+	"log/slog"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -10,14 +11,14 @@ import (
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
-func (m *Manager) CleanupChannels() {
+func (m *Manager) CleanupChannels(ctx context.Context) {
 	if !cache.IsSessionReady() {
-		log.Println("[ChannelCleanup] Skipping CleanupChannels: session not ready")
+		slog.InfoContext(ctx, "[ChannelCleanup] Skipping CleanupChannels: session not ready")
 
 		return
 	}
 
-	log.Println("Starting channel cleanup task")
+	slog.InfoContext(ctx, "Starting channel cleanup task")
 
 	for _, cfg := range models.GetConfigs() {
 		for channelID, keepMsgID := range cfg.GetCleanupChannels() {
@@ -30,11 +31,10 @@ func (m *Manager) CleanupChannels() {
 
 					err := helpers.ChannelMessageDelete(m.Session, channelID, msg.ID)
 					if err != nil {
-						log.Printf(
-							"Error deleting message %s in channel %s: %v\n",
-							msg.ID,
-							channelID,
-							err,
+						slog.ErrorContext(ctx, "Error deleting message",
+							"message_id", msg.ID,
+							"channel_id", channelID,
+							"error", err,
 						)
 
 						errored++
@@ -44,12 +44,11 @@ func (m *Manager) CleanupChannels() {
 				}
 			}
 
-			log.Printf(
-				"Deleted %d messages out of %d total messages (%d failed deletions) in %s\n",
-				count,
-				total,
-				errored,
-				channelID,
+			slog.InfoContext(ctx, "Channel cleanup completed",
+				"deleted", count,
+				"total", total,
+				"failed", errored,
+				"channel_id", channelID,
 			)
 
 			time.Sleep(65 * time.Second)

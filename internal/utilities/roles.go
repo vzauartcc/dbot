@@ -3,7 +3,7 @@ package helpers
 import (
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strconv"
@@ -124,7 +124,9 @@ func ExchangeRoles(
 	}
 
 	if !slices.Contains(member.Roles, syncRole) && reason != "/getroles Command" {
-		log.Printf("Skipping role sync for %s due to missing SYNC role\n", GetMemberName(member))
+		slog.Info("Skipping role sync due to missing SYNC role",
+			"member", GetMemberName(member),
+		)
 
 		return []error{ErrNoSync}
 	}
@@ -137,11 +139,10 @@ func ExchangeRoles(
 
 	errors := make([]error, 0)
 
-	log.Printf(
-		"Role exchange report for %s\n\tAdd: %s\n\tDel: %s\n",
-		GetMemberName(member),
-		strings.Join(rolesToAdd, ", "),
-		strings.Join(rolesToRemove, ", "),
+	slog.Info("Role exchange report",
+		"member", GetMemberName(member),
+		"add", strings.Join(rolesToAdd, ", "),
+		"del", strings.Join(rolesToRemove, ", "),
 	)
 
 	added := make([]string, 0)
@@ -181,7 +182,7 @@ func ExchangeRoles(
 
 	allRoles, err := GuildRoles(s, cfg.GuildID)
 	if err != nil {
-		log.Printf("Error getting roles for role report: %v\n", err)
+		slog.Error("Error getting roles for role report", "error", err)
 
 		return errors
 	}
@@ -218,7 +219,7 @@ func ExchangeRoles(
 		),
 	)
 	if err != nil {
-		log.Printf("Error sending role change report message: %v\n", err)
+		slog.Error("Error sending role change report message", "error", err)
 	}
 
 	return errors
@@ -235,13 +236,13 @@ func ProcessStudentAssignment(
 
 	member, err := GuildMember(s, cfg.GetGuildID(), studentID)
 	if err != nil {
-		log.Printf("Error getting student: %v\n", err)
+		slog.Error("Error getting student", "error", err)
 
 		return
 	}
 
 	if member == nil {
-		log.Println("Student not found")
+		slog.Info("Student not found")
 
 		sendTAFailureMessage(s, studentID, "Member not found")
 
@@ -250,7 +251,7 @@ func ProcessStudentAssignment(
 
 	allRoles, err := s.GuildRoles(cfg.GetGuildID())
 	if err != nil {
-		log.Printf("Error getting guild roles: %v\n", err)
+		slog.Error("Error getting guild roles", "error", err)
 
 		sendTAFailureMessage(s, GetMemberName(member), "Unable to retrieve roles")
 
@@ -265,25 +266,23 @@ func ProcessStudentAssignment(
 			if added {
 				err = GuildMemberRoleAdd(s, cfg.GetGuildID(), studentID, role.ID)
 				if err != nil {
-					log.Printf(
-						"Error adding 'In Training' role to %s: %v\n",
-						GetMemberName(member),
-						err,
+					slog.Error("Error adding 'In Training' role",
+						"member", GetMemberName(member),
+						"error", err,
 					)
 
 					sendTAFailureMessage(
 						s,
 						GetMemberName(member),
-						"Failed to asssign In Training role",
+						"Failed to assign In Training role",
 					)
 				}
 			} else {
 				err = GuildMemberRoleRemove(s, cfg.GetGuildID(), studentID, role.ID)
 				if err != nil {
-					log.Printf(
-						"Error removing 'In Training' role from %s: %v\n",
-						GetMemberName(member),
-						err,
+					slog.Error("Error removing 'In Training' role",
+						"member", GetMemberName(member),
+						"error", err,
 					)
 
 					sendTAFailureMessage(
@@ -307,25 +306,34 @@ func ProcessStudentAssignment(
 		// Student needs to be added to the instructor's role.
 		if added {
 			if slices.Contains(member.Roles, role.ID) {
-				log.Printf("%s already has %s\n", GetMemberName(member), role.Name)
+				slog.Info("Member already has role",
+					"member", GetMemberName(member),
+					"role", role.Name,
+				)
 
 				continue
 			}
 
 			err = GuildMemberRoleAdd(s, cfg.GetGuildID(), studentID, role.ID)
 			if err != nil {
-				log.Printf("Error adding student role to %s: %v\n", GetMemberName(member), err)
+				slog.Error("Error adding student role",
+					"member", GetMemberName(member),
+					"error", err,
+				)
 
 				sendTAFailureMessage(
 					s,
 					GetMemberName(member),
-					"Failed to asssign instructor's Student role",
+					"Failed to assign instructor's Student role",
 				)
 
 				continue
 			}
 
-			log.Printf("Added %s role to %s\n", role.Name, GetMemberName(member))
+			slog.Info("Added role to member",
+				"role", role.Name,
+				"member", GetMemberName(member),
+			)
 
 			addConfirmed = true
 
@@ -333,7 +341,9 @@ func ProcessStudentAssignment(
 		}
 
 		if !slices.Contains(member.Roles, role.ID) {
-			log.Printf("No student role to remove for %s\n", GetMemberName(member))
+			slog.Info("No student role to remove for member",
+				"member", GetMemberName(member),
+			)
 
 			sendTAFailureMessage(s, GetMemberName(member), "No instructor's Student role to remove")
 
@@ -342,7 +352,11 @@ func ProcessStudentAssignment(
 
 		err = GuildMemberRoleRemove(s, cfg.GetGuildID(), studentID, role.ID)
 		if err != nil {
-			log.Printf("Error removing %s from %s: %v\n", role.Name, GetMemberName(member), err)
+			slog.Error("Error removing role",
+				"role", role.Name,
+				"member", GetMemberName(member),
+				"error", err,
+			)
 
 			sendTAFailureMessage(s, GetMemberName(member), "Failed to remove role "+role.Name)
 		}
@@ -351,7 +365,9 @@ func ProcessStudentAssignment(
 	}
 
 	if !matched {
-		log.Printf("Did not find role to modify on student %s\n", GetMemberName(member))
+		slog.Info("Did not find role to modify on student",
+			"member", GetMemberName(member),
+		)
 	}
 
 	if !addConfirmed {
@@ -360,7 +376,7 @@ func ProcessStudentAssignment(
 
 	channels, err := s.GuildChannels(cfg.GetGuildID())
 	if err != nil {
-		log.Printf("Error getting guild channels: %v\n", err)
+		slog.Error("Error getting guild channels", "error", err)
 
 		return
 	}
@@ -385,7 +401,10 @@ func ProcessStudentAssignment(
 			),
 		})
 		if err != nil {
-			log.Printf("Error sending welcome message for %s: %v\n", GetMemberName(member), err)
+			slog.Error("Error sending welcome message",
+				"member", GetMemberName(member),
+				"error", err,
+			)
 		}
 	}
 }
@@ -401,6 +420,6 @@ func sendTAFailureMessage(s *discordgo.Session, name, reason string) {
 		),
 	)
 	if err != nil {
-		log.Printf("Error sending TA failure message: %v\n", err)
+		slog.Error("Error sending TA failure message", "error", err)
 	}
 }

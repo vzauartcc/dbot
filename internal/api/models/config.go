@@ -1,7 +1,8 @@
 package models
 
 import (
-	"log"
+	"context"
+	"log/slog"
 	"maps"
 	"slices"
 	"sync"
@@ -30,7 +31,7 @@ type ManagedRole struct {
 // ConfigUpdater is an interface to allow API interaction,
 // its functions should match the API.
 type ConfigUpdater interface {
-	UpdateConfig(guildID string, config *Config) (*Config, error)
+	UpdateConfig(ctx context.Context, guildID string, config *Config) (*Config, error)
 }
 
 type ConfigUpdate struct {
@@ -94,16 +95,16 @@ func (c *Config) GetIronMicMessage() string {
 	return c.IronMicConfig.MessageID
 }
 
-func (c *Config) SetIronMicMessage(messageID string, api ConfigUpdater) {
+func (c *Config) SetIronMicMessage(ctx context.Context, messageID string, api ConfigUpdater) {
 	mutex.Lock()
 	defer mutex.Unlock()
 
 	old := c.IronMicConfig.MessageID
 	c.IronMicConfig.MessageID = messageID
 
-	c.updateConfig(api)
+	c.updateConfig(ctx, api)
 
-	log.Printf("Updated Iron Mic message from %s to %s\n", old, messageID)
+	slog.Info("Updated Iron Mic message", "old", old, "new", messageID)
 }
 
 func (c *Config) GetManagedRoles() []ManagedRole {
@@ -118,25 +119,25 @@ func (c *Config) GetOnlineMessage() string {
 	return c.OnlineControllers.MessageID
 }
 
-func (c *Config) SetOnlineMessage(messageID string, api ConfigUpdater) {
+func (c *Config) SetOnlineMessage(ctx context.Context, messageID string, api ConfigUpdater) {
 	mutex.Lock()
 	defer mutex.Unlock()
 
 	old := c.OnlineControllers.MessageID
 	c.OnlineControllers.MessageID = messageID
 
-	c.updateConfig(api)
+	c.updateConfig(ctx, api)
 
-	log.Printf("Updated Online Controllers message from %s to %s\n", old, messageID)
+	slog.Info("Updated Online Controllers message", "old", old, "new", messageID)
 }
 
-func (c *Config) updateConfig(service ConfigUpdater) {
-	_, err := service.UpdateConfig(c.GuildID, c)
+func (c *Config) updateConfig(ctx context.Context, service ConfigUpdater) {
+	_, err := service.UpdateConfig(ctx, c.GuildID, c)
 	if err != nil {
-		log.Printf("Error updating config: %v\n", err)
+		slog.Error("Error updating config", "error", err)
 
 		return
 	}
 
-	log.Println("Successfully updated config!")
+	slog.Info("Successfully updated config!")
 }

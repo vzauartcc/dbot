@@ -1,7 +1,7 @@
 package helpers
 
 import (
-	"log"
+	"log/slog"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -19,11 +19,10 @@ func SendThinking(s *discordgo.Session, i *discordgo.InteractionCreate, cmd stri
 		},
 	})
 	if err != nil {
-		log.Printf(
-			"Error sending thinking response for /%s for %s: %v\n",
-			cmd,
-			GetMemberName(i.Member),
-			err,
+		slog.Error("Error sending thinking response",
+			"command", cmd,
+			"member", GetMemberName(i.Member),
+			"error", err,
 		)
 
 		return false

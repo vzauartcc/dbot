@@ -1,7 +1,8 @@
 package tasks
 
 import (
-	"log"
+	"context"
+	"log/slog"
 	"time"
 
 	// Import timezone data.
@@ -9,6 +10,9 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/robfig/cron/v3"
+	"github.com/vzauartcc/dbot/internal/telemetry"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Manager struct {
@@ -18,7 +22,7 @@ type Manager struct {
 func SetupTasks(s *discordgo.Session) *cron.Cron {
 	loc, err := time.LoadLocation("America/Chicago")
 	if err != nil {
-		log.Printf("Error loading timezone: %v\n", err)
+		slog.Error("Error loading timezone", "error", err)
 	}
 
 	runner := cron.New(cron.WithLocation(loc))
@@ -27,34 +31,45 @@ func SetupTasks(s *discordgo.Session) *cron.Cron {
 		Session: s,
 	}
 
-	manager.FetchBotConfigs()
+	manager.FetchBotConfigs(context.Background())
 
-	_, err = runner.AddFunc("*/10 * * * *", manager.AutoGiveRoles)
+	_, err = runner.AddFunc("*/10 * * * *", func() { manager.withSpan("AutoGiveRoles", manager.AutoGiveRoles) })
 	if err != nil {
-		log.Printf("Error creating AutoGiveRoles task: %v\n", err)
+		slog.Error("Error creating AutoGiveRoles task", "error", err)
 	}
 
-	_, err = runner.AddFunc("1 * * * *", manager.UpdateIronMic)
+	_, err = runner.AddFunc("1 * * * *", func() { manager.withSpan("UpdateIronMic", manager.UpdateIronMic) })
 	if err != nil {
-		log.Printf("Error creating UpdateIronMic task: %v\n", err)
+		slog.Error("Error creating UpdateIronMic task", "error", err)
 	}
 
-	_, err = runner.AddFunc("* * * * *", manager.UpdateOnlineControllers)
+	_, err = runner.AddFunc("* * * * *", func() { manager.withSpan("UpdateOnlineControllers", manager.UpdateOnlineControllers) })
 	if err != nil {
-		log.Printf("Error creating UpdateOnlineControllers task: %v\n", err)
+		slog.Error("Error creating UpdateOnlineControllers task", "error", err)
 	}
 
-	_, err = runner.AddFunc("12 3 * * *", manager.CleanupChannels)
+	_, err = runner.AddFunc("12 3 * * *", func() { manager.withSpan("CleanupChannels", manager.CleanupChannels) })
 	if err != nil {
-		log.Printf("Error creating ChannelCleanup task: %v\n", err)
+		slog.Error("Error creating ChannelCleanup task", "error", err)
 	}
 
-	_, err = runner.AddFunc("*/14 * * * *", manager.FetchBotConfigs)
+	_, err = runner.AddFunc("*/14 * * * *", func() { manager.withSpan("FetchBotConfigs", manager.FetchBotConfigs) })
 	if err != nil {
-		log.Printf("Error creating FetchBotConfigs task: %v\n", err)
+		slog.Error("Error creating FetchBotConfigs task", "error", err)
 	}
 
-	log.Println("Tasks registered!")
+	slog.Info("Tasks registered!")
 
 	return runner
+}
+
+func (m *Manager) withSpan(name string, taskFn func(context.Context)) {
+	tracer := telemetry.Tracer()
+
+	ctx, span := tracer.Start(context.Background(), "task."+name,
+		trace.WithAttributes(attribute.String("task.name", name)),
+	)
+	defer span.End()
+
+	taskFn(ctx)
 }

@@ -1,8 +1,9 @@
 package tasks
 
 import (
+	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -13,18 +14,18 @@ import (
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
-func (m *Manager) UpdateIronMic() {
+func (m *Manager) UpdateIronMic(ctx context.Context) {
 	if !cache.IsSessionReady() {
-		log.Println("[IronMic] Skipping UpdateIronMic: session not ready")
+		slog.InfoContext(ctx, "[IronMic] Skipping UpdateIronMic: session not ready")
 
 		return
 	}
 
-	log.Println("Running Iron Mic task...")
+	slog.InfoContext(ctx, "Running Iron Mic task...")
 
-	data, err := zauapi.GetClient().GetIronMic()
+	data, err := zauapi.GetClient().GetIronMic(ctx)
 	if err != nil {
-		log.Printf("Error update Iron Mic message: %v\n", err)
+		slog.ErrorContext(ctx, "Error update Iron Mic message", "error", err)
 
 		return
 	}
@@ -48,13 +49,13 @@ func (m *Manager) UpdateIronMic() {
 			return
 		}
 
-		log.Println("Could not edit Iron Mic message, sending new message...")
+		slog.InfoContext(ctx, "Could not edit Iron Mic message, sending new message...")
 
 		sentMsg, err := helpers.ChannelMessageSendEmbed(m.Session, cfg.GetIronMicChannel(), embed)
 		if err != nil {
-			log.Printf("Error sending new IronMic message: %v\n", err)
+			slog.ErrorContext(ctx, "Error sending new IronMic message", "error", err)
 		} else {
-			cfg.SetIronMicMessage(sentMsg.ID, zauapi.GetClient())
+			cfg.SetIronMicMessage(ctx, sentMsg.ID, zauapi.GetClient())
 		}
 	}
 }
