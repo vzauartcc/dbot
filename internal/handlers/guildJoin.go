@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/bwmarrin/discordgo"
@@ -58,10 +59,15 @@ func HandleGuildMemberAdd(s *discordgo.Session, event *discordgo.GuildMemberAdd)
 
 	errs := helpers.ExchangeRoles(ctx, s, event.Member, cfg, rolesToAdd, "GuildMemberAdd Event")
 	for _, err := range errs {
+		if errors.Is(err, helpers.ErrNoSync) || errors.Is(err, helpers.ErrNoChanges) {
+			continue
+		}
+
 		slog.ErrorContext(ctx, "[GuildMemberAdd] Error syncing role",
 			"member", helpers.GetMemberName(event.Member),
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "guild member role sync failed")
 	}
 
 	err = helpers.SetNickname(ctx, s, event.Member, user)
