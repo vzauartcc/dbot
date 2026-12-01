@@ -24,7 +24,7 @@ func RegisterCommands(ctx context.Context, s *discordgo.Session, cfg *config.Con
 		return
 	}
 
-	span.SetAttributes(attribute.String("discord.guild_id", guildID))
+	span.SetAttributes(attribute.String("guild.id", guildID))
 	slog.InfoContext(ctx, "Registering commands...", "guild_id", guildID)
 
 	for _, cmd := range commands.AllCommands {

@@ -42,7 +42,7 @@ func HandleMessage(s *discordgo.Session, message *discordgo.MessageCreate) {
 	ctx, span := tracer.Start(context.Background(), "message.handle",
 		trace.WithAttributes(
 			attribute.String("message.id", message.ID),
-			attribute.String("message.guild_id", message.GuildID),
+			attribute.String("guild.id", message.GuildID),
 			attribute.String("message.channel_id", message.ChannelID),
 			attribute.String("message.author_id", message.Author.ID),
 			attribute.String("message.author_username", message.Author.Username),

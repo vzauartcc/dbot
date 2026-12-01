@@ -31,7 +31,7 @@ func handleApplicationCommands(
 	ctx, span := telemetry.Tracer().Start(context.Background(), "command."+commandName,
 		trace.WithAttributes(
 			attribute.String("command.name", commandName),
-			attribute.String("command.guild_id", i.GuildID),
+			attribute.String("guild.id", i.GuildID),
 			attribute.String("command.channel_id", i.ChannelID),
 			attribute.String("command.user_id", interactionUserID(i)),
 			attribute.String("interaction.id", i.ID),
