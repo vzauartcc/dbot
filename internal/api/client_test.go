@@ -17,7 +17,7 @@ import (
 func initClient(t *testing.T, srvURL string) {
 	t.Setenv("ZAU_API_URL", srvURL)
 	t.Setenv("ZAU_API_KEY", "testkey")
-	Init()
+	Init(context.Background())
 }
 
 // Test successful GetUsers call with correct headers and JSON decoding.
@@ -248,9 +248,9 @@ func TestGenerateJWT(t *testing.T) {
 	testKey := "super-secret-test-key"
 	t.Setenv("ZAU_API_KEY", testKey)
 
-	Init()
+	Init(context.Background())
 
-	tokenStr := generateJWT()
+	tokenStr := generateJWT(context.Background())
 
 	if tokenStr == "" {
 		t.Fatal("Expected token string, got empty string\n")

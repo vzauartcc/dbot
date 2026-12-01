@@ -2,14 +2,22 @@ package config
 
 import (
 	"errors"
+	"maps"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/caarlos0/env/v11"
 )
 
+// DefaultServiceName is the fallback OTEL service name for the bot.
+const DefaultServiceName = "zau-dbot"
+
 // Config holds all application configuration.
 type Config struct {
+	// Application
+	AppVersion string `env:"APP_VERSION" envDefault:"dev"`
+
 	// Discord
 	BotToken            string `env:"BOT_TOKEN,required"    envDefault:""`
 	DiscordServerID     string `env:"DISCORD_SERVER_ID"     envDefault:""`
@@ -23,22 +31,26 @@ type Config struct {
 	RedisURI string `env:"REDIS_URI" envDefault:"redis://localhost:6379"`
 
 	// Telemetry
+	OTELSDKDisabled          bool          `env:"OTEL_SDK_DISABLED"                  envDefault:"false"`
 	OTELServiceName          string        `env:"OTEL_SERVICE_NAME"                  envDefault:"zau-dbot"`
-	OTELResourceAttributes   string        `env:"OTEL_RESOURCE_ATTRIBUTES"           envDefault:""`
+	OTELResourceAttributes   EnvMap        `env:"OTEL_RESOURCE_ATTRIBUTES"           envDefault:""`
+	OTELExporterOTLPEndpoint string        `env:"OTEL_EXPORTER_OTLP_ENDPOINT"        envDefault:""`
 	OTELExportTracesEndpoint string        `env:"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" envDefault:""`
 	OTELExportLogsEndpoint   string        `env:"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"   envDefault:""`
-	OTELHeaders              envMap        `env:"OTEL_EXPORTER_OTLP_HEADERS"         envDefault:""`
+	OTELExportProtocol       string        `env:"OTEL_EXPORTER_OTLP_PROTOCOL"        envDefault:"http/protobuf"`
+	OTELHeaders              EnvMap        `env:"OTEL_EXPORTER_OTLP_HEADERS"         envDefault:""`
 	OTELExportTimeout        time.Duration `env:"OTEL_EXPORTER_OTLP_TIMEOUT"         envDefault:"10s"`
 	OTELMaxExportBatchSize   int           `env:"OTEL_BSP_MAX_EXPORT_BATCH_SIZE"     envDefault:"512"`
 	OTELMaxQueueSize         int           `env:"OTEL_BSP_MAX_QUEUE_SIZE"            envDefault:"2048"`
-	OTELMaxRetries           int           `env:"OTEL_BSP_MAX_RETRIES"               envDefault:"3"`
+	OTELTracesSampler        string        `env:"OTEL_TRACES_SAMPLER"                envDefault:"parentbased_always_on"`
+	OTELTracesSamplerArg     float64       `env:"OTEL_TRACES_SAMPLER_ARG"            envDefault:"1.0"`
 	OTELShutdownTimeout      time.Duration `env:"OTEL_SHUTDOWN_TIMEOUT"              envDefault:"5s"`
 }
 
-// envMap is a custom type for parsing map[string]string from env.
-type envMap map[string]string
+// EnvMap parses comma-separated key=value pairs from environment variables.
+type EnvMap map[string]string
 
-func (e *envMap) UnmarshalText(text []byte) error {
+func (e *EnvMap) UnmarshalText(text []byte) error {
 	s := strings.TrimSpace(string(text))
 	if s == "" {
 		*e = make(map[string]string)
@@ -51,7 +63,7 @@ func (e *envMap) UnmarshalText(text []byte) error {
 	for pair := range strings.SplitSeq(s, ",") {
 		kv := strings.SplitN(strings.TrimSpace(pair), "=", 2)
 		if len(kv) == 2 {
-			result[kv[0]] = kv[1]
+			result[strings.TrimSpace(kv[0])] = strings.TrimSpace(kv[1])
 		}
 	}
 
@@ -77,49 +89,70 @@ func (c *Config) IsDev() bool {
 	return c.LocalDevEnvironment
 }
 
-// OTELDeploymentEnvironment extracts deployment.environment from OTEL_RESOURCE_ATTRIBUTES.
+// IsDevEnvironment reports whether LOCAL_DEV_ENVIRONMENT is enabled without
+// requiring the rest of the application config to be valid. This is used by
+// the Discord API helpers, which run in tests and local tooling too.
+func IsDevEnvironment() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("LOCAL_DEV_ENVIRONMENT")), "true")
+}
+
+// OTELDeploymentEnvironment extracts deployment.environment from the parsed
+// OTEL_RESOURCE_ATTRIBUTES value.
 func (c *Config) OTELDeploymentEnvironment() string {
-	if c.OTELResourceAttributes == "" {
-		return "production"
+	if value := strings.TrimSpace(c.OTELResourceAttributes["deployment.environment"]); value != "" {
+		return value
 	}
 
-	for pair := range strings.SplitSeq(c.OTELResourceAttributes, ",") {
-		kv := strings.SplitN(strings.TrimSpace(pair), "=", 2)
-		if len(kv) == 2 && kv[0] == "deployment.environment" {
-			return kv[1]
-		}
+	if c.IsDev() {
+		return "development"
 	}
 
 	return "production"
 }
 
-// TelemetryConfig returns a telemetry-specific config view.
+// TelemetryConfig returns the parsed telemetry configuration. No OpenTelemetry
+// environment variables are read by the telemetry package.
 func (c *Config) TelemetryConfig() *TelemetryConfig {
+	resourceAttributes := make(map[string]string, len(c.OTELResourceAttributes))
+	maps.Copy(resourceAttributes, c.OTELResourceAttributes)
+
 	return &TelemetryConfig{
+		Disabled:              c.OTELSDKDisabled,
 		ServiceName:           c.OTELServiceName,
+		Version:               c.AppVersion,
 		DeploymentEnvironment: c.OTELDeploymentEnvironment(),
+		ResourceAttributes:    resourceAttributes,
+		GenericEndpoint:       c.OTELExporterOTLPEndpoint,
 		TraceEndpoint:         c.OTELExportTracesEndpoint,
 		LogEndpoint:           c.OTELExportLogsEndpoint,
+		Protocol:              c.OTELExportProtocol,
 		Headers:               c.OTELHeaders,
 		ExportTimeout:         c.OTELExportTimeout,
 		MaxExportBatchSize:    c.OTELMaxExportBatchSize,
 		MaxQueueSize:          c.OTELMaxQueueSize,
-		MaxRetries:            c.OTELMaxRetries,
+		Sampler:               c.OTELTracesSampler,
+		SamplerArg:            c.OTELTracesSamplerArg,
 		ShutdownTimeout:       c.OTELShutdownTimeout,
 	}
 }
 
 // TelemetryConfig holds telemetry-specific configuration.
 type TelemetryConfig struct {
+	Disabled              bool
 	ServiceName           string
+	Version               string
 	DeploymentEnvironment string
+	ResourceAttributes    map[string]string
+	GenericEndpoint       string
 	TraceEndpoint         string
 	LogEndpoint           string
+	Protocol              string
 	Headers               map[string]string
 	ExportTimeout         time.Duration
 	MaxExportBatchSize    int
 	MaxQueueSize          int
-	MaxRetries            int
+	Sampler               string
+	SamplerArg            float64
 	ShutdownTimeout       time.Duration
 }
 

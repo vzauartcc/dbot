@@ -25,6 +25,12 @@ var (
 )
 
 func main() {
+	// Ensure early startup logs (including telemetry setup) go to stdout even
+	// before the OTLP fan-out handler is installed.
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	})))
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -37,7 +43,7 @@ func main() {
 	}
 
 	// Initialize telemetry first, then set up slog with the returned OTel handler
-	shutdown, otelHandler := telemetry.Init(ctx, cfg.OTELServiceName)
+	shutdown, otelHandler := telemetry.Init(ctx, cfg)
 	if shutdown != nil {
 		defer func() {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -50,11 +56,17 @@ func main() {
 	// Set up slog with fan-out to stdout and OTLP (after telemetry.Init so OTel handler captures correct provider)
 	slog.SetDefault(slog.New(telemetry.NewOTelMultiHandler(otelHandler)))
 
-	zauapi.Init()
+	if otelHandler == nil {
+		slog.Info("Telemetry disabled", "service", cfg.OTELServiceName, "version", cfg.AppVersion)
+	} else {
+		slog.Info("Telemetry initialized", "service", cfg.OTELServiceName, "version", cfg.AppVersion)
+	}
+
+	zauapi.Init(ctx)
 
 	s, err := discordgo.New("Bot " + cfg.BotToken)
 	if err != nil {
-		slog.Error("Invalid bot parameters", "error", err)
+		slog.ErrorContext(ctx, "Invalid bot parameters", "error", err)
 
 		return
 	}

@@ -24,6 +24,7 @@ var (
 	ErrCallFailed          = errors.New("api call failed")
 	ErrStatusCode          = errors.New("api returned bad status")
 	ErrDecoding            = errors.New("api returned invalid json")
+	ErrInvalidAPIURL       = errors.New("invalid API URL")
 )
 
 type Client struct {
@@ -32,17 +33,22 @@ type Client struct {
 	apiKey     string
 }
 
-func Init() {
+func Init(ctx context.Context) {
 	cfg, err := config.ParseConfig()
 	if err != nil {
-		slog.Error("Failed to parse config", "error", err)
+		slog.ErrorContext(ctx, "Failed to parse config", "error", err)
 		panic(err)
 	}
 
-	u, err := url.Parse(cfg.APIURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		slog.Error("Invalid API URL", "error", err)
-		panic(err)
+	parsedURL, err := url.Parse(cfg.APIURL)
+	if err != nil {
+		slog.ErrorContext(ctx, "Invalid API URL", "url", cfg.APIURL, "error", err)
+		panic(fmt.Errorf("%w %q: %w", ErrInvalidAPIURL, cfg.APIURL, err))
+	}
+
+	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
+		slog.ErrorContext(ctx, "Invalid API URL", "url", cfg.APIURL, "scheme", parsedURL.Scheme)
+		panic(fmt.Errorf("%w %q: scheme must be http or https", ErrInvalidAPIURL, cfg.APIURL))
 	}
 
 	instance = &Client{
@@ -77,7 +83,7 @@ func generateRequest[T any](
 		return result, fmt.Errorf("%w: %w", ErrCreateRequestFailed, err)
 	}
 
-	req.Header.Set("Authorization", "Bearer "+generateJWT())
+	req.Header.Set("Authorization", "Bearer "+generateJWT(ctx))
 
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Dbot/1.0")
@@ -105,12 +111,12 @@ func generateRequest[T any](
 	return result, nil
 }
 
-func generateJWT() string {
+func generateJWT(ctx context.Context) string {
 	key := []byte(instance.apiKey)
 
 	signer, err := jwt.NewSignerHS(jwt.HS256, key)
 	if err != nil {
-		slog.Error("Error generating JWT", "error", err)
+		slog.ErrorContext(ctx, "Error generating JWT", "error", err)
 
 		return ""
 	}
@@ -124,7 +130,7 @@ func generateJWT() string {
 
 	token, err := builder.Build(claims)
 	if err != nil {
-		slog.Error("Error signing JWT", "error", err)
+		slog.ErrorContext(ctx, "Error signing JWT", "error", err)
 
 		return ""
 	}
