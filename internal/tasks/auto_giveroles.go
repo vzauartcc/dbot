@@ -11,7 +11,6 @@ import (
 	zauapi "github.com/vzauartcc/dbot/internal/api"
 	"github.com/vzauartcc/dbot/internal/api/models"
 	"github.com/vzauartcc/dbot/internal/cache"
-	"github.com/vzauartcc/dbot/internal/config"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -22,9 +21,9 @@ func (m *Manager) AutoGiveRoles(ctx context.Context) {
 		return
 	}
 
-	guildID, err := config.GetGuildID()
-	if err != nil {
-		slog.ErrorContext(ctx, "[AutoRoles] Failed to get guild ID", "error", err)
+	guildID := m.GuildID
+	if guildID == "" {
+		slog.ErrorContext(ctx, "[AutoRoles] Skipping AutoGiveRoles: no guild ID configured")
 
 		return
 	}

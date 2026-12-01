@@ -10,6 +10,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/robfig/cron/v3"
+	"github.com/vzauartcc/dbot/internal/config"
 	"github.com/vzauartcc/dbot/internal/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -17,9 +18,12 @@ import (
 
 type Manager struct {
 	Session *discordgo.Session
+	GuildID string
 }
 
-func SetupTasks(ctx context.Context, s *discordgo.Session) *cron.Cron {
+func SetupTasks(ctx context.Context, s *discordgo.Session, cfg *config.Config) *cron.Cron {
+	baseCtx := ctx
+
 	ctx, span := telemetry.Tracer().Start(ctx, "tasks.setup")
 	defer span.End()
 
@@ -32,31 +36,32 @@ func SetupTasks(ctx context.Context, s *discordgo.Session) *cron.Cron {
 
 	manager := &Manager{
 		Session: s,
+		GuildID: cfg.DiscordServerID,
 	}
 
-	manager.withSpanContext(ctx, "FetchBotConfigs", manager.FetchBotConfigs)
+	manager.withSpanContext(baseCtx, "FetchBotConfigs", manager.FetchBotConfigs)
 
-	_, err = runner.AddFunc("*/10 * * * *", func() { manager.withSpanContext(ctx, "AutoGiveRoles", manager.AutoGiveRoles) })
+	_, err = runner.AddFunc("*/10 * * * *", func() { manager.withSpanContext(baseCtx, "AutoGiveRoles", manager.AutoGiveRoles) })
 	if err != nil {
 		slog.ErrorContext(ctx, "Error creating AutoGiveRoles task", "error", err)
 	}
 
-	_, err = runner.AddFunc("1 * * * *", func() { manager.withSpanContext(ctx, "UpdateIronMic", manager.UpdateIronMic) })
+	_, err = runner.AddFunc("1 * * * *", func() { manager.withSpanContext(baseCtx, "UpdateIronMic", manager.UpdateIronMic) })
 	if err != nil {
 		slog.ErrorContext(ctx, "Error creating UpdateIronMic task", "error", err)
 	}
 
-	_, err = runner.AddFunc("* * * * *", func() { manager.withSpanContext(ctx, "UpdateOnlineControllers", manager.UpdateOnlineControllers) })
+	_, err = runner.AddFunc("* * * * *", func() { manager.withSpanContext(baseCtx, "UpdateOnlineControllers", manager.UpdateOnlineControllers) })
 	if err != nil {
 		slog.ErrorContext(ctx, "Error creating UpdateOnlineControllers task", "error", err)
 	}
 
-	_, err = runner.AddFunc("12 3 * * *", func() { manager.withSpanContext(ctx, "CleanupChannels", manager.CleanupChannels) })
+	_, err = runner.AddFunc("12 3 * * *", func() { manager.withSpanContext(baseCtx, "CleanupChannels", manager.CleanupChannels) })
 	if err != nil {
 		slog.ErrorContext(ctx, "Error creating ChannelCleanup task", "error", err)
 	}
 
-	_, err = runner.AddFunc("*/14 * * * *", func() { manager.withSpanContext(ctx, "FetchBotConfigs", manager.FetchBotConfigs) })
+	_, err = runner.AddFunc("*/14 * * * *", func() { manager.withSpanContext(baseCtx, "FetchBotConfigs", manager.FetchBotConfigs) })
 	if err != nil {
 		slog.ErrorContext(ctx, "Error creating FetchBotConfigs task", "error", err)
 	}
@@ -67,9 +72,12 @@ func SetupTasks(ctx context.Context, s *discordgo.Session) *cron.Cron {
 }
 
 func (m *Manager) withSpanContext(ctx context.Context, name string, taskFn func(context.Context)) {
-	ctx, span := telemetry.Tracer().Start(ctx, "task."+name,
-		trace.WithAttributes(attribute.String("task.name", name)),
-	)
+	attributes := []attribute.KeyValue{attribute.String("task.name", name)}
+	if m.GuildID != "" {
+		attributes = append(attributes, attribute.String("guild.id", m.GuildID))
+	}
+
+	ctx, span := telemetry.Tracer().Start(ctx, "task."+name, trace.WithAttributes(attributes...))
 	defer span.End()
 
 	taskFn(ctx)

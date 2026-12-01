@@ -32,7 +32,9 @@ func (m *Manager) CleanupChannels(ctx context.Context) {
 				)
 				telemetry.RecordError(ctx, err, "fetch channel messages failed")
 
-				continue
+				if len(messages) == 0 {
+					continue
+				}
 			}
 
 			count, errored, total := 0, 0, 0
@@ -63,7 +65,11 @@ func (m *Manager) CleanupChannels(ctx context.Context) {
 				"channel_id", channelID,
 			)
 
-			time.Sleep(65 * time.Second)
+			select {
+			case <-time.After(65 * time.Second):
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 }
