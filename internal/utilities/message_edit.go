@@ -20,7 +20,11 @@ func TryMessageEdit(
 	var err error
 
 	for _, delay := range waitTimes {
-		time.Sleep(delay)
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 
 		_, err = ChannelMessageEditComplex(s, edit)
 		if err == nil {
