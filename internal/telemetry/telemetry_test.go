@@ -2,14 +2,13 @@ package telemetry
 
 import (
 	"context"
+
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
-
-	"github.com/vzauartcc/dbot/internal/config"
 )
 
 type otlpRequest struct {
@@ -19,7 +18,7 @@ type otlpRequest struct {
 }
 
 func TestInit_Disabled(t *testing.T) {
-	shutdown, handler := Init(context.Background(), &config.Config{OTELSDKDisabled: true})
+	shutdown, handler := Init(context.Background(), Options{SDKDisabled: true})
 
 	if shutdown == nil {
 		t.Fatal("shutdown func is nil")
@@ -43,7 +42,7 @@ func TestInit_Enabled_NoExporter(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	shutdown, handler := Init(ctx, &config.Config{OTELServiceName: "test-service"})
+	shutdown, handler := Init(ctx, Options{ServiceName: "test-service"})
 	if shutdown == nil {
 		t.Fatal("shutdown func is nil")
 	}
@@ -61,21 +60,7 @@ func TestInit_Enabled_NoExporter(t *testing.T) {
 	}
 }
 
-func TestInit_UnsupportedProtocol(t *testing.T) {
-	shutdown, handler := Init(context.Background(), &config.Config{
-		OTELExportProtocol: "grpc",
-	})
-
-	if shutdown == nil {
-		t.Fatal("shutdown func is nil")
-	}
-
-	if handler != nil {
-		t.Fatal("expected nil OTLP handler for unsupported protocol")
-	}
-}
-
-func TestInit_ExportsToConfiguredEndpoints(t *testing.T) {
+func TestInit_ExportsToSDKConfiguredEndpoints(t *testing.T) {
 	requests := make(chan otlpRequest, 10)
 
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -91,16 +76,15 @@ func TestInit_ExportsToConfiguredEndpoints(t *testing.T) {
 	}))
 	defer server.Close()
 
-	cfg := &config.Config{
-		OTELServiceName:          "test-service",
-		OTELExportTracesEndpoint: server.URL + "/v1/traces",
-		OTELExportLogsEndpoint:   server.URL + "/v1/logs",
-		OTELHeaders:              config.EnvMap{"Authorization": "Basic test-token"},
-		OTELTracesSampler:        "always_on",
-		OTELResourceAttributes:   config.EnvMap{"deployment.environment": "test"},
-	}
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", server.URL+"/v1/traces")
+	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", server.URL+"/v1/logs")
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Basic test-token")
 
-	shutdown, handler := Init(context.Background(), cfg)
+	shutdown, handler := Init(context.Background(), Options{
+		ServiceName:           "test-service",
+		DeploymentEnvironment: "test",
+		ResourceAttributes:    map[string]string{"deployment.environment": "test"},
+	})
 	if handler == nil {
 		t.Fatal("expected an OTLP slog handler")
 	}
@@ -142,28 +126,49 @@ func TestInit_ExportsToConfiguredEndpoints(t *testing.T) {
 	}
 }
 
-func TestSignalEndpoint_GenericBaseURL(t *testing.T) {
-	endpoint := signalEndpoint(
-		"https://otlp.grafana.net:443/otlp/",
-		"",
-		"v1/traces",
-	)
+func TestInit_GenericEndpointFromEnv(t *testing.T) {
+	paths := make(chan string, 10)
 
-	const want = "https://otlp.grafana.net:443/otlp/v1/traces"
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_, _ = io.Copy(io.Discard, request.Body)
 
-	if endpoint != want {
-		t.Errorf("signalEndpoint() = %q, want %q", endpoint, want)
+		paths <- request.URL.Path
+
+		writer.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", server.URL)
+
+	shutdown, handler := Init(context.Background(), Options{ServiceName: "test-service"})
+	if handler == nil {
+		t.Fatal("expected an OTLP slog handler")
+	}
+
+	ctx, span := Tracer().Start(context.Background(), "test-span")
+	slog.New(handler).InfoContext(ctx, "test log")
+	span.End()
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	shutdownErr := shutdown(shutdownCtx)
+	if shutdownErr != nil {
+		t.Fatalf("shutdown returned error: %v", shutdownErr)
+	}
+
+	close(paths)
+
+	seen := make(map[string]bool)
+	for path := range paths {
+		seen[path] = true
+	}
+
+	if !seen["/v1/traces"] {
+		t.Error("expected an OTLP trace export at /v1/traces")
+	}
+
+	if !seen["/v1/logs"] {
+		t.Error("expected an OTLP log export at /v1/logs")
 	}
 }
-
-func TestSamplerFromConfig(t *testing.T) {
-	cfg := &config.TelemetryConfig{
-		Sampler:    "parentbased_traceidratio",
-		SamplerArg: 0.25,
-	}
-
-	if samplerFromConfig(cfg).Description() == "" {
-		t.Error("expected a configured sampler")
-	}
-}
-

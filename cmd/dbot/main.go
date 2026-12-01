@@ -43,7 +43,13 @@ func main() {
 	}
 
 	// Initialize telemetry first, then set up slog with the returned OTel handler
-	shutdown, otelHandler := telemetry.Init(ctx, cfg)
+	shutdown, otelHandler := telemetry.Init(ctx, telemetry.Options{
+		ServiceName:           cfg.OTELServiceName,
+		SDKDisabled:           cfg.OTELSDKDisabled,
+		DeploymentEnvironment: cfg.OTELDeploymentEnvironment(),
+		ResourceAttributes:    cfg.OTELResourceAttributes,
+		AppVersion:            cfg.AppVersion,
+	})
 	if shutdown != nil {
 		defer func() {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

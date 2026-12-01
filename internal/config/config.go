@@ -2,16 +2,12 @@ package config
 
 import (
 	"errors"
-	"maps"
+	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/caarlos0/env/v11"
 )
-
-// DefaultServiceName is the fallback OTEL service name for the bot.
-const DefaultServiceName = "zau-dbot"
 
 // Config holds all application configuration.
 type Config struct {
@@ -30,21 +26,11 @@ type Config struct {
 	// Redis
 	RedisURI string `env:"REDIS_URI" envDefault:"redis://localhost:6379"`
 
-	// Telemetry
-	OTELSDKDisabled          bool          `env:"OTEL_SDK_DISABLED"                  envDefault:"false"`
-	OTELServiceName          string        `env:"OTEL_SERVICE_NAME"                  envDefault:"zau-dbot"`
-	OTELResourceAttributes   EnvMap        `env:"OTEL_RESOURCE_ATTRIBUTES"           envDefault:""`
-	OTELExporterOTLPEndpoint string        `env:"OTEL_EXPORTER_OTLP_ENDPOINT"        envDefault:""`
-	OTELExportTracesEndpoint string        `env:"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" envDefault:""`
-	OTELExportLogsEndpoint   string        `env:"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"   envDefault:""`
-	OTELExportProtocol       string        `env:"OTEL_EXPORTER_OTLP_PROTOCOL"        envDefault:"http/protobuf"`
-	OTELHeaders              EnvMap        `env:"OTEL_EXPORTER_OTLP_HEADERS"         envDefault:""`
-	OTELExportTimeout        time.Duration `env:"OTEL_EXPORTER_OTLP_TIMEOUT"         envDefault:"10s"`
-	OTELMaxExportBatchSize   int           `env:"OTEL_BSP_MAX_EXPORT_BATCH_SIZE"     envDefault:"512"`
-	OTELMaxQueueSize         int           `env:"OTEL_BSP_MAX_QUEUE_SIZE"            envDefault:"2048"`
-	OTELTracesSampler        string        `env:"OTEL_TRACES_SAMPLER"                envDefault:"parentbased_always_on"`
-	OTELTracesSamplerArg     float64       `env:"OTEL_TRACES_SAMPLER_ARG"            envDefault:"1.0"`
-	OTELShutdownTimeout      time.Duration `env:"OTEL_SHUTDOWN_TIMEOUT"              envDefault:"5s"`
+	// Telemetry. Only these are parsed here; the OTel SDK reads the OTLP
+	// exporter variables (endpoints, headers, timeout) itself.
+	OTELSDKDisabled        bool   `env:"OTEL_SDK_DISABLED"        envDefault:"false"`
+	OTELServiceName        string `env:"OTEL_SERVICE_NAME"        envDefault:"zau-dbot"`
+	OTELResourceAttributes EnvMap `env:"OTEL_RESOURCE_ATTRIBUTES" envDefault:""`
 }
 
 // EnvMap parses comma-separated key=value pairs from environment variables.
@@ -99,61 +85,33 @@ func IsDevEnvironment() bool {
 // OTELDeploymentEnvironment extracts deployment.environment from the parsed
 // OTEL_RESOURCE_ATTRIBUTES value.
 func (c *Config) OTELDeploymentEnvironment() string {
-	if value := strings.TrimSpace(c.OTELResourceAttributes["deployment.environment"]); value != "" {
-		return value
+	deploymentEnv := ""
+
+	for _, key := range []string{"deployment.environment", "deployment.environment.name"} {
+		resourceKey := strings.TrimSpace(c.OTELResourceAttributes[key])
+		if resourceKey == "" {
+			continue
+		}
+
+		deploymentEnv = resourceKey
+
+		decoded, err := url.PathUnescape(resourceKey)
+		if err == nil && decoded != "" {
+			deploymentEnv = decoded
+		}
+
+		break
 	}
 
 	if c.IsDev() {
 		return "development"
 	}
 
-	return "production"
-}
-
-// TelemetryConfig returns the parsed telemetry configuration. No OpenTelemetry
-// environment variables are read by the telemetry package.
-func (c *Config) TelemetryConfig() *TelemetryConfig {
-	resourceAttributes := make(map[string]string, len(c.OTELResourceAttributes))
-	maps.Copy(resourceAttributes, c.OTELResourceAttributes)
-
-	return &TelemetryConfig{
-		Disabled:              c.OTELSDKDisabled,
-		ServiceName:           c.OTELServiceName,
-		Version:               c.AppVersion,
-		DeploymentEnvironment: c.OTELDeploymentEnvironment(),
-		ResourceAttributes:    resourceAttributes,
-		GenericEndpoint:       c.OTELExporterOTLPEndpoint,
-		TraceEndpoint:         c.OTELExportTracesEndpoint,
-		LogEndpoint:           c.OTELExportLogsEndpoint,
-		Protocol:              c.OTELExportProtocol,
-		Headers:               c.OTELHeaders,
-		ExportTimeout:         c.OTELExportTimeout,
-		MaxExportBatchSize:    c.OTELMaxExportBatchSize,
-		MaxQueueSize:          c.OTELMaxQueueSize,
-		Sampler:               c.OTELTracesSampler,
-		SamplerArg:            c.OTELTracesSamplerArg,
-		ShutdownTimeout:       c.OTELShutdownTimeout,
+	if deploymentEnv != "" {
+		return deploymentEnv
 	}
-}
 
-// TelemetryConfig holds telemetry-specific configuration.
-type TelemetryConfig struct {
-	Disabled              bool
-	ServiceName           string
-	Version               string
-	DeploymentEnvironment string
-	ResourceAttributes    map[string]string
-	GenericEndpoint       string
-	TraceEndpoint         string
-	LogEndpoint           string
-	Protocol              string
-	Headers               map[string]string
-	ExportTimeout         time.Duration
-	MaxExportBatchSize    int
-	MaxQueueSize          int
-	Sampler               string
-	SamplerArg            float64
-	ShutdownTimeout       time.Duration
+	return "production"
 }
 
 var errNoDiscordServerID = errors.New("DISCORD_SERVER_ID not set")

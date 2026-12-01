@@ -1,0 +1,111 @@
+package telemetry
+
+import (
+	"os"
+	"testing"
+
+	"go.opentelemetry.io/otel/attribute"
+	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
+)
+
+const (
+	testServiceName = "test-service"
+	testVersion     = "v1.2.3"
+	testEnvironment = "production"
+)
+
+func hostname(t *testing.T) string {
+	t.Helper()
+
+	name, err := os.Hostname()
+	if err != nil {
+		t.Fatalf("os.Hostname() error = %v", err)
+	}
+
+	return name
+}
+
+func TestStandardResourceAttributes(t *testing.T) {
+	attributes := standardResourceAttributes(Options{
+		ServiceName:           testServiceName,
+		AppVersion:            testVersion,
+		DeploymentEnvironment: testEnvironment,
+	})
+
+	want := map[attribute.Key]string{
+		semconv.ServiceNameKey:                        testServiceName,
+		semconv.ServiceVersionKey:                     testVersion,
+		semconv.ServiceInstanceIDKey:                  hostname(t),
+		semconv.DeploymentEnvironmentNameKey:          testEnvironment,
+		attribute.Key(legacyDeploymentEnvironmentKey): testEnvironment,
+	}
+
+	assertAttributes(t, attributes, want)
+}
+
+func TestStandardResourceAttributesExtraValues(t *testing.T) {
+	attributes := standardResourceAttributes(Options{
+		ServiceName:           testServiceName,
+		AppVersion:            testVersion,
+		DeploymentEnvironment: testEnvironment,
+		ResourceAttributes: map[string]string{
+			"service.name":                "ignored",
+			"service.version":             "ignored",
+			"deployment.environment":      "ignored",
+			"deployment.environment.name": "ignored",
+			"service.instance.id":         "ignored",
+			"custom.attribute":            "prod%2Fus",
+			"service.namespace":           "zau",
+		},
+	})
+
+	want := map[attribute.Key]string{
+		semconv.ServiceNameKey:                        testServiceName,
+		semconv.ServiceVersionKey:                     testVersion,
+		semconv.ServiceInstanceIDKey:                  hostname(t),
+		semconv.DeploymentEnvironmentNameKey:          testEnvironment,
+		attribute.Key(legacyDeploymentEnvironmentKey): testEnvironment,
+		"custom.attribute":                            "prod/us",
+		"service.namespace":                           "zau",
+	}
+
+	assertAttributes(t, attributes, want)
+}
+
+func TestServiceVersionUsesAppVersion(t *testing.T) {
+	got := serviceVersion(testVersion)
+	if got != testVersion {
+		t.Errorf("serviceVersion(%q) = %q, want %q", testVersion, got, testVersion)
+	}
+}
+
+func TestServiceVersionFallsBack(t *testing.T) {
+	if got := serviceVersion(""); got == "" {
+		t.Error("serviceVersion(\"\") is empty, want a build or runtime fallback")
+	}
+}
+
+func TestServiceInstanceIDUsesHostname(t *testing.T) {
+	if got := serviceInstanceID(); got != hostname(t) {
+		t.Errorf("serviceInstanceID() = %q, want %q", got, hostname(t))
+	}
+}
+
+func assertAttributes(t *testing.T, attributes []attribute.KeyValue, want map[attribute.Key]string) {
+	t.Helper()
+
+	if len(attributes) != len(want) {
+		t.Fatalf("got %d attributes, want %d", len(attributes), len(want))
+	}
+
+	for _, attr := range attributes {
+		expected, found := want[attr.Key]
+		if !found {
+			t.Fatalf("unexpected attribute %q", attr.Key)
+		}
+
+		if got := attr.Value.AsString(); got != expected {
+			t.Errorf("attribute %q = %q, want %q", attr.Key, got, expected)
+		}
+	}
+}
