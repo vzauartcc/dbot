@@ -34,10 +34,12 @@ const (
 	maxQueueSize         = 2048
 	maxExportBatchSize   = 512
 	shutdownTimeout      = 5 * time.Second
+	defaultOTLPProtocol  = "http/protobuf"
 )
 
 // Options holds the telemetry settings parsed by config. OTLP exporter
-// environment variables (endpoints, headers, timeouts) are read by the SDK.
+// environment variables, the sampler, and the OTLP protocol are read by the
+// SDK itself, except that unsupported protocols are rejected explicitly.
 type Options struct {
 	ServiceName           string
 	SDKDisabled           bool
@@ -101,7 +103,6 @@ func Init(ctx context.Context, opts Options) (func(context.Context) error, slog.
 
 	tracerProviderOpts := []sdktrace.TracerProviderOption{
 		sdktrace.WithResource(res),
-		sdktrace.WithSampler(sampler()),
 	}
 
 	if traceExporter != nil {
@@ -277,6 +278,10 @@ func otlpEndpointConfigured() bool {
 }
 
 func newTraceExporter(ctx context.Context) *otlptrace.Exporter {
+	if !supportedOTLPProtocol("traces") {
+		return nil
+	}
+
 	exporter, err := otlptracehttp.New(ctx,
 		otlptracehttp.WithTimeout(exportTimeout),
 		otlptracehttp.WithRetry(otlptracehttp.RetryConfig{
@@ -296,6 +301,10 @@ func newTraceExporter(ctx context.Context) *otlptrace.Exporter {
 }
 
 func newLogExporter(ctx context.Context) *otlploghttp.Exporter {
+	if !supportedOTLPProtocol("logs") {
+		return nil
+	}
+
 	exporter, err := otlploghttp.New(ctx,
 		otlploghttp.WithTimeout(exportTimeout),
 		otlploghttp.WithRetry(otlploghttp.RetryConfig{
@@ -314,8 +323,33 @@ func newLogExporter(ctx context.Context) *otlploghttp.Exporter {
 	return exporter
 }
 
-func sampler() sdktrace.Sampler {
-	return sdktrace.ParentBased(sdktrace.AlwaysSample())
+func otlpProtocol(signal string) string {
+	signalEnv := "OTEL_EXPORTER_OTLP_" + strings.ToUpper(signal) + "_PROTOCOL"
+
+	if protocol := strings.ToLower(strings.TrimSpace(os.Getenv(signalEnv))); protocol != "" {
+		return protocol
+	}
+
+	if protocol := strings.ToLower(strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"))); protocol != "" {
+		return protocol
+	}
+
+	return defaultOTLPProtocol
+}
+
+func supportedOTLPProtocol(signal string) bool {
+	protocol := otlpProtocol(signal)
+	if protocol == defaultOTLPProtocol {
+		return true
+	}
+
+	slog.Warn("Unsupported OTLP protocol; disabling exporter",
+		"signal", signal,
+		"protocol", protocol,
+		"supported", defaultOTLPProtocol,
+	)
+
+	return false
 }
 
 func batchSpanOptions() []sdktrace.BatchSpanProcessorOption {

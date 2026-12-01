@@ -352,12 +352,3 @@ func resourceAttributeMap(attributes []*commonpb.KeyValue) map[string]string {
 
 	return result
 }
-
-func TestSamplerIsParentBasedAlwaysOn(t *testing.T) {
-	got := sampler().Description()
-	want := `ParentBased{root:AlwaysOnSampler,remoteParentSampled:AlwaysOnSampler,remoteParentNotSampled:AlwaysOffSampler,localParentSampled:AlwaysOnSampler,localParentNotSampled:AlwaysOffSampler}`
-
-	if got != want {
-		t.Errorf("sampler() = %q, want %q", got, want)
-	}
-}

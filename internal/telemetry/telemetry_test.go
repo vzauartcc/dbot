@@ -45,6 +45,67 @@ func TestInit_Disabled(t *testing.T) {
 	}
 }
 
+func TestInit_HonorsSamplerEnv(t *testing.T) {
+	t.Setenv("OTEL_TRACES_SAMPLER", "always_off")
+	t.Setenv("OTEL_TRACES_SAMPLER_ARG", "")
+
+	shutdown, _, _ := Init(context.Background(), Options{ServiceName: "sampler-test"})
+
+	t.Cleanup(func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+
+		_ = shutdown(shutdownCtx)
+	})
+
+	_, span := Tracer().Start(context.Background(), "sampler-test")
+	defer span.End()
+
+	if span.SpanContext().IsSampled() {
+		t.Fatal("OTEL_TRACES_SAMPLER=always_off produced a sampled span")
+	}
+}
+
+func TestOTLPProtocolFromEnv(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", "")
+
+	if got := otlpProtocol("traces"); got != defaultOTLPProtocol {
+		t.Fatalf("default protocol = %q, want %q", got, defaultOTLPProtocol)
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", " GRPC ")
+
+	if got := otlpProtocol("traces"); got != "grpc" {
+		t.Fatalf("generic protocol = %q, want grpc", got)
+	}
+
+	if supportedOTLPProtocol("traces") {
+		t.Fatal("grpc protocol reported as supported")
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "HTTP/PROTOBUF")
+
+	if got := otlpProtocol("traces"); got != defaultOTLPProtocol {
+		t.Fatalf("signal protocol = %q, want %q", got, defaultOTLPProtocol)
+	}
+
+	if !supportedOTLPProtocol("traces") {
+		t.Fatal("http/protobuf trace protocol reported as unsupported")
+	}
+
+	if supportedOTLPProtocol("logs") {
+		t.Fatal("logs inherited unsupported grpc protocol")
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", "http/protobuf")
+
+	if !supportedOTLPProtocol("logs") {
+		t.Fatal("http/protobuf log protocol reported as unsupported")
+	}
+}
+
 func TestInit_EnabledWithoutConfiguredEndpoint(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
