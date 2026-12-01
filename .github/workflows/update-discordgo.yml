@@ -1,0 +1,56 @@
+name: Update discordgo
+
+on:
+  schedule:
+    - cron: '0 0 1 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  update-discordgo:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          ref: staging
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: "go.mod"
+
+      - name: Run update script
+        run: |
+          chmod +x scripts/update-discordgo.sh
+          ./scripts/update-discordgo.sh
+
+      - name: Check for changes
+        id: changes
+        run: |
+          if git diff --quiet go.mod go.sum; then
+            echo "changed=false" >> $GITHUB_OUTPUT
+          else
+            echo "changed=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create Pull Request
+        if: steps.changes.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          base: staging
+          branch: update-discordgo
+          delete-branch: true
+          title: 'chore: update discordgo dependency'
+          body: |
+            Automated update of discordgo dependency via `scripts/update-discordgo.sh`.
+
+            This PR updates `go.mod` and `go.sum` to the latest discordgo version
+            and applies the fork replacement from 0x00-sys/discordgo@master.
+          commit-message: 'chore: update discordgo dependency'
