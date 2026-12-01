@@ -57,7 +57,7 @@ func HandleGuildMemberAdd(s *discordgo.Session, event *discordgo.GuildMemberAdd)
 
 	rolesToAdd := helpers.RolesToAdd(cfg, user)
 
-	errs := helpers.ExchangeRoles(ctx, s, event.Member, cfg, rolesToAdd, "GuildMemberAdd Event")
+	errs := helpers.ExchangeRoles(ctx, s, event.Member, cfg, rolesToAdd, "GuildMemberAdd Event", false)
 	for _, err := range errs {
 		if errors.Is(err, helpers.ErrNoSync) || errors.Is(err, helpers.ErrNoChanges) {
 			continue

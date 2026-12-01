@@ -301,7 +301,7 @@ func handleUserUpdate(
 
 	rolesToGive := helpers.RolesToAdd(cfg, user)
 
-	errs := helpers.ExchangeRoles(ctx, s, member, cfg, rolesToGive, "Redis Role Sync")
+	errs := helpers.ExchangeRoles(ctx, s, member, cfg, rolesToGive, "Redis Role Sync", true)
 	if len(errs) != 0 {
 		slog.ErrorContext(ctx, "Error processing Redis Role Sync",
 			"discord_id", user.DiscordID,

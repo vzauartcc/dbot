@@ -116,6 +116,7 @@ func ExchangeRoles(
 	cfg *models.Config,
 	rolesToGive []string,
 	reason string,
+	requireSyncRole bool,
 ) []error {
 	syncRole := "1"
 
@@ -125,7 +126,7 @@ func ExchangeRoles(
 		}
 	}
 
-	if !slices.Contains(member.Roles, syncRole) && reason != "/getroles Command" {
+	if requireSyncRole && !slices.Contains(member.Roles, syncRole) {
 		slog.InfoContext(ctx, "Skipping role sync due to missing SYNC role",
 			"member", GetMemberName(member),
 		)

@@ -69,7 +69,7 @@ func GetRolesHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Int
 
 	rolesToGive := helpers.RolesToAdd(cfg, user)
 
-	errs := helpers.ExchangeRoles(ctx, s, i.Member, cfg, rolesToGive, "/getroles Command")
+	errs := helpers.ExchangeRoles(ctx, s, i.Member, cfg, rolesToGive, "/getroles Command", false)
 	if len(errs) != 0 {
 		slog.ErrorContext(ctx, "Error processing /getroles",
 			"user_id", i.Member.User.ID,

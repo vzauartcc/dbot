@@ -79,7 +79,7 @@ func (m *Manager) AutoGiveRoles(ctx context.Context) {
 
 		rolesToAdd := helpers.RolesToAdd(cfg, user)
 
-		errs := helpers.ExchangeRoles(ctx, m.Session, member, cfg, rolesToAdd, "Scheduled Role Sync")
+		errs := helpers.ExchangeRoles(ctx, m.Session, member, cfg, rolesToAdd, "Scheduled Role Sync", true)
 		for _, err := range errs {
 			if !errors.Is(err, helpers.ErrNoChanges) {
 				slog.ErrorContext(ctx, "[AutoRoles] Error syncing roles",
