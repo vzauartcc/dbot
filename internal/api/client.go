@@ -15,6 +15,7 @@ import (
 	"github.com/cristalhq/jwt/v5"
 	"github.com/vzauartcc/dbot/internal/api/models"
 	"github.com/vzauartcc/dbot/internal/config"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
@@ -33,22 +34,18 @@ type Client struct {
 	apiKey     string
 }
 
-func Init(ctx context.Context) {
-	cfg, err := config.ParseConfig()
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to parse config", "error", err)
-		panic(err)
-	}
-
+func Init(ctx context.Context, cfg *config.Config) error {
 	parsedURL, err := url.Parse(cfg.APIURL)
 	if err != nil {
 		slog.ErrorContext(ctx, "Invalid API URL", "url", cfg.APIURL, "error", err)
-		panic(fmt.Errorf("%w %q: %w", ErrInvalidAPIURL, cfg.APIURL, err))
+
+		return fmt.Errorf("%w %q: %w", ErrInvalidAPIURL, cfg.APIURL, err)
 	}
 
 	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
 		slog.ErrorContext(ctx, "Invalid API URL", "url", cfg.APIURL, "scheme", parsedURL.Scheme)
-		panic(fmt.Errorf("%w %q: scheme must be http or https", ErrInvalidAPIURL, cfg.APIURL))
+
+		return fmt.Errorf("%w %q: scheme must be http or https", ErrInvalidAPIURL, cfg.APIURL)
 	}
 
 	instance = &Client{
@@ -59,6 +56,8 @@ func Init(ctx context.Context) {
 		baseURL: cfg.APIURL,
 		apiKey:  cfg.APIKey,
 	}
+
+	return nil
 }
 
 func GetClient() *Client {
@@ -80,7 +79,10 @@ func generateRequest[T any](
 		body,
 	)
 	if err != nil {
-		return result, fmt.Errorf("%w: %w", ErrCreateRequestFailed, err)
+		requestErr := fmt.Errorf("%w: %w", ErrCreateRequestFailed, err)
+		telemetry.RecordError(ctx, requestErr, "create request failed")
+
+		return result, requestErr
 	}
 
 	req.Header.Set("Authorization", "Bearer "+generateJWT(ctx))
@@ -91,7 +93,10 @@ func generateRequest[T any](
 
 	resp, err := instance.httpClient.Do(req)
 	if err != nil {
-		return result, fmt.Errorf("%w: %w", ErrCallFailed, err)
+		callErr := fmt.Errorf("%w: %w", ErrCallFailed, err)
+		telemetry.RecordError(ctx, callErr, "api call failed")
+
+		return result, callErr
 	}
 
 	defer func() {
@@ -100,12 +105,18 @@ func generateRequest[T any](
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return result, fmt.Errorf("%w: %d", ErrStatusCode, resp.StatusCode)
+		statusErr := fmt.Errorf("%w: %d", ErrStatusCode, resp.StatusCode)
+		telemetry.RecordError(ctx, statusErr, "api status")
+
+		return result, statusErr
 	}
 
 	err = json.NewDecoder(resp.Body).Decode(&result)
 	if err != nil {
-		return result, fmt.Errorf("%w: %w", ErrDecoding, err)
+		decodeErr := fmt.Errorf("%w: %w", ErrDecoding, err)
+		telemetry.RecordError(ctx, decodeErr, "decode response failed")
+
+		return result, decodeErr
 	}
 
 	return result, nil
@@ -117,6 +128,7 @@ func generateJWT(ctx context.Context) string {
 	signer, err := jwt.NewSignerHS(jwt.HS256, key)
 	if err != nil {
 		slog.ErrorContext(ctx, "Error generating JWT", "error", err)
+		telemetry.RecordError(ctx, err, "generate jwt failed")
 
 		return ""
 	}
@@ -131,6 +143,7 @@ func generateJWT(ctx context.Context) string {
 	token, err := builder.Build(claims)
 	if err != nil {
 		slog.ErrorContext(ctx, "Error signing JWT", "error", err)
+		telemetry.RecordError(ctx, err, "sign jwt failed")
 
 		return ""
 	}

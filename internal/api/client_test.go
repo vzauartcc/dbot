@@ -12,12 +12,16 @@ import (
 
 	"github.com/cristalhq/jwt/v5"
 	"github.com/vzauartcc/dbot/internal/api/models"
+	"github.com/vzauartcc/dbot/internal/config"
 )
 
 func initClient(t *testing.T, srvURL string) {
-	t.Setenv("ZAU_API_URL", srvURL)
-	t.Setenv("ZAU_API_KEY", "testkey")
-	Init(context.Background())
+	t.Helper()
+
+	err := Init(context.Background(), &config.Config{APIURL: srvURL, APIKey: "testkey"})
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
 }
 
 // Test successful GetUsers call with correct headers and JSON decoding.
@@ -242,13 +246,12 @@ func TestGetStaffSuccess(t *testing.T) {
 
 // Test JWT generation.
 func TestGenerateJWT(t *testing.T) {
-	t.Setenv("LOCAL_DEV_ENVIRONMENT", "true")
-	t.Setenv("ZAU_API_URL", "http://localhost")
-
 	testKey := "super-secret-test-key"
-	t.Setenv("ZAU_API_KEY", testKey)
 
-	Init(context.Background())
+	err := Init(context.Background(), &config.Config{APIURL: "http://localhost", APIKey: testKey})
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
 
 	tokenStr := generateJWT(context.Background())
 

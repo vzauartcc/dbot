@@ -1,9 +1,9 @@
 package config
 
 import (
-	"errors"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/caarlos0/env/v11"
@@ -29,7 +29,7 @@ type Config struct {
 	// Telemetry. Only these are parsed here; the OTel SDK reads the OTLP
 	// exporter variables (endpoints, headers, timeout) itself.
 	OTELSDKDisabled        bool   `env:"OTEL_SDK_DISABLED"        envDefault:"false"`
-	OTELServiceName        string `env:"OTEL_SERVICE_NAME"        envDefault:"zau-dbot"`
+	OTELServiceName        string `env:"OTEL_SERVICE_NAME"`
 	OTELResourceAttributes EnvMap `env:"OTEL_RESOURCE_ATTRIBUTES" envDefault:""`
 }
 
@@ -47,10 +47,19 @@ func (e *EnvMap) UnmarshalText(text []byte) error {
 	result := make(map[string]string)
 
 	for pair := range strings.SplitSeq(s, ",") {
-		kv := strings.SplitN(strings.TrimSpace(pair), "=", 2)
-		if len(kv) == 2 {
-			result[strings.TrimSpace(kv[0])] = strings.TrimSpace(kv[1])
+		pairParts := strings.SplitN(strings.TrimSpace(pair), "=", 2)
+		if len(pairParts) != 2 {
+			continue
 		}
+
+		key := strings.TrimSpace(pairParts[0])
+		value := strings.TrimSpace(pairParts[1])
+
+		if key == "" || value == "" {
+			continue
+		}
+
+		result[key] = value
 	}
 
 	*e = result
@@ -77,9 +86,12 @@ func (c *Config) IsDev() bool {
 
 // IsDevEnvironment reports whether LOCAL_DEV_ENVIRONMENT is enabled without
 // requiring the rest of the application config to be valid. This is used by
-// the Discord API helpers, which run in tests and local tooling too.
+// the Discord API helpers, which run in tests and local tooling too. It uses
+// the same bool parsing as the config loader so both paths agree.
 func IsDevEnvironment() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv("LOCAL_DEV_ENVIRONMENT")), "true")
+	enabled, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("LOCAL_DEV_ENVIRONMENT")))
+
+	return err == nil && enabled
 }
 
 // OTELDeploymentEnvironment extracts deployment.environment from the parsed
@@ -112,19 +124,4 @@ func (c *Config) OTELDeploymentEnvironment() string {
 	}
 
 	return "production"
-}
-
-var errNoDiscordServerID = errors.New("DISCORD_SERVER_ID not set")
-
-func GetGuildID() (string, error) {
-	cfg, err := ParseConfig()
-	if err != nil {
-		return "", err
-	}
-
-	if strings.TrimSpace(cfg.DiscordServerID) == "" {
-		return "", errNoDiscordServerID
-	}
-
-	return cfg.DiscordServerID, nil
 }

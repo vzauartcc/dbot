@@ -13,16 +13,9 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-func RegisterCommands(ctx context.Context, s *discordgo.Session) {
+func RegisterCommands(ctx context.Context, s *discordgo.Session, cfg *config.Config) {
 	ctx, span := telemetry.Tracer().Start(ctx, "bot.register_commands")
 	defer span.End()
-
-	cfg, err := config.ParseConfig()
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to parse config for command registration", "error", err)
-
-		return
-	}
 
 	guildID := cfg.DiscordServerID
 	if strings.TrimSpace(guildID) == "" {

@@ -38,6 +38,57 @@ func TestParseConfig_TelemetryEnv(t *testing.T) {
 	}
 }
 
+func TestEnvMapUnmarshalText(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  map[string]string
+	}{
+		{name: "empty", input: "", want: map[string]string{}},
+		{name: "simple", input: "a=b,c=d", want: map[string]string{"a": "b", "c": "d"}},
+		{name: "equals in value", input: "token=a=b", want: map[string]string{"token": "a=b"}},
+		{name: "trims whitespace", input: " a = b ", want: map[string]string{"a": "b"}},
+		{name: "duplicate keys last wins", input: "a=1,a=2", want: map[string]string{"a": "2"}},
+		{name: "skips malformed", input: "broken,a=b,=b,c=", want: map[string]string{"a": "b"}},
+		{name: "does not decode values", input: "a=%2Cb", want: map[string]string{"a": "%2Cb"}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var env EnvMap
+
+			err := env.UnmarshalText([]byte(test.input))
+			if err != nil {
+				t.Fatalf("UnmarshalText() error = %v", err)
+			}
+
+			if len(env) != len(test.want) {
+				t.Fatalf("UnmarshalText() = %v, want %v", env, test.want)
+			}
+
+			for key, want := range test.want {
+				if got := env[key]; got != want {
+					t.Errorf("env[%q] = %q, want %q", key, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestIsDevEnvironmentMatchesConfigBoolParsing(t *testing.T) {
+	t.Setenv("LOCAL_DEV_ENVIRONMENT", "TRUE")
+
+	if !IsDevEnvironment() {
+		t.Error("IsDevEnvironment() = false, want true for TRUE")
+	}
+
+	t.Setenv("LOCAL_DEV_ENVIRONMENT", "not-a-bool")
+
+	if IsDevEnvironment() {
+		t.Error("IsDevEnvironment() = true for an invalid value")
+	}
+}
+
 func TestOTELDeploymentEnvironment(t *testing.T) {
 	tests := []struct {
 		name       string
