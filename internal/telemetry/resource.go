@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
-	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 )
 
 const (
@@ -20,14 +20,29 @@ const (
 func standardResourceAttributes(opts Options) []attribute.KeyValue {
 	environment := opts.DeploymentEnvironment
 
+	version := strings.TrimSpace(opts.AppVersion)
+	if version == "" {
+		version = resourceAttribute(opts, "service.version")
+	}
+
+	instanceID := serviceInstanceID()
+	if override := resourceAttribute(opts, "service.instance.id"); override != "" {
+		instanceID = override
+	}
+
 	attributes := make([]attribute.KeyValue, 0, defaultAttrCapacity)
 	attributes = append(attributes,
 		semconv.ServiceName(serviceName(opts)),
-		semconv.ServiceVersion(serviceVersion(opts.AppVersion)),
-		semconv.ServiceInstanceID(serviceInstanceID()),
-		semconv.DeploymentEnvironmentName(environment),
-		attribute.String(legacyDeploymentEnvironmentKey, environment),
+		semconv.ServiceVersion(serviceVersion(version)),
+		semconv.ServiceInstanceID(instanceID),
 	)
+
+	if environment != "" {
+		attributes = append(attributes,
+			attribute.String(string(semconv.DeploymentEnvironmentNameKey), environment),
+			attribute.String(legacyDeploymentEnvironmentKey, environment),
+		)
+	}
 
 	attributeKeys := make([]string, 0, len(opts.ResourceAttributes))
 	for key := range opts.ResourceAttributes {
@@ -57,6 +72,20 @@ func standardResourceAttributes(opts Options) []attribute.KeyValue {
 	}
 
 	return attributes
+}
+
+func resourceAttribute(opts Options, key string) string {
+	value := strings.TrimSpace(opts.ResourceAttributes[key])
+	if value == "" {
+		return ""
+	}
+
+	decoded, err := url.PathUnescape(value)
+	if err == nil {
+		return decoded
+	}
+
+	return value
 }
 
 func serviceVersion(version string) string {

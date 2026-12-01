@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
-	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 )
 
 const (
@@ -53,7 +53,7 @@ func TestStandardResourceAttributesExtraValues(t *testing.T) {
 			"service.version":             "ignored",
 			"deployment.environment":      "ignored",
 			"deployment.environment.name": "ignored",
-			"service.instance.id":         "ignored",
+			"service.instance.id":         "custom-instance",
 			"custom.attribute":            "prod%2Fus",
 			"service.namespace":           "zau",
 		},
@@ -62,11 +62,39 @@ func TestStandardResourceAttributesExtraValues(t *testing.T) {
 	want := map[attribute.Key]string{
 		semconv.ServiceNameKey:                        testServiceName,
 		semconv.ServiceVersionKey:                     testVersion,
-		semconv.ServiceInstanceIDKey:                  hostname(t),
+		semconv.ServiceInstanceIDKey:                  "custom-instance",
 		semconv.DeploymentEnvironmentNameKey:          testEnvironment,
 		attribute.Key(legacyDeploymentEnvironmentKey): testEnvironment,
 		"custom.attribute":                            "prod/us",
 		"service.namespace":                           "zau",
+	}
+
+	assertAttributes(t, attributes, want)
+}
+
+func TestStandardResourceAttributesEmptyEnvironment(t *testing.T) {
+	attributes := standardResourceAttributes(Options{ServiceName: testServiceName})
+
+	for _, attr := range attributes {
+		if attr.Key == semconv.DeploymentEnvironmentNameKey || attr.Key == legacyDeploymentEnvironmentKey {
+			t.Errorf("unexpected empty environment attribute %q", attr.Key)
+		}
+	}
+}
+
+func TestStandardResourceAttributesFromResourceEnv(t *testing.T) {
+	attributes := standardResourceAttributes(Options{
+		ResourceAttributes: map[string]string{
+			"service.name":        "env-service",
+			"service.version":     "v1.4.0",
+			"service.instance.id": "env-instance",
+		},
+	})
+
+	want := map[attribute.Key]string{
+		semconv.ServiceNameKey:       "env-service",
+		semconv.ServiceVersionKey:    "v1.4.0",
+		semconv.ServiceInstanceIDKey: "env-instance",
 	}
 
 	assertAttributes(t, attributes, want)

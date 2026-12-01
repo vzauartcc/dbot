@@ -1,9 +1,11 @@
 package telemetry
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -98,6 +100,40 @@ func TestMultiHandler_WithGroup(t *testing.T) {
 
 	if _, ok := newHandler.(*MultiHandler); !ok {
 		t.Error("WithGroup should return a MultiHandler")
+	}
+}
+
+func TestMultiHandler_WithAttrsForwardsToChildren(t *testing.T) {
+	var first, second bytes.Buffer
+
+	handler := NewMultiHandler(
+		slog.NewTextHandler(&first, nil),
+		slog.NewTextHandler(&second, nil),
+	)
+
+	slog.New(handler).With("svc", "dbot").Info("hello")
+
+	for name, got := range map[string]string{"first": first.String(), "second": second.String()} {
+		if !strings.Contains(got, "svc=dbot") || !strings.Contains(got, "msg=hello") {
+			t.Errorf("%s handler output %q missing forwarded attrs", name, got)
+		}
+	}
+}
+
+func TestMultiHandler_WithGroupForwardsToChildren(t *testing.T) {
+	var first, second bytes.Buffer
+
+	handler := NewMultiHandler(
+		slog.NewTextHandler(&first, nil),
+		slog.NewTextHandler(&second, nil),
+	)
+
+	slog.New(handler).WithGroup("run").Info("hello", "count", 2)
+
+	for name, got := range map[string]string{"first": first.String(), "second": second.String()} {
+		if !strings.Contains(got, "run.count=2") || !strings.Contains(got, "msg=hello") {
+			t.Errorf("%s handler output %q missing forwarded group", name, got)
+		}
 	}
 }
 

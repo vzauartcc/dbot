@@ -10,12 +10,17 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/propagation"
+	collectorlog "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 var errExportFailed = errors.New("export failed")
@@ -29,7 +34,7 @@ func TestUnreachableEndpointDoesNotBlockStartupOrShutdown(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", endpoint+"/v1/traces")
 	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", endpoint+"/v1/logs")
 
-	shutdown, handler := Init(context.Background(), Options{ServiceName: testServiceName})
+	shutdown, handler, _ := Init(context.Background(), Options{ServiceName: testServiceName})
 	if handler == nil {
 		t.Fatal("expected an OTLP slog handler")
 	}
@@ -70,7 +75,7 @@ func TestShutdownIsBoundedWhenCollectorHangs(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", server.URL+"/v1/traces")
 	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", server.URL+"/v1/logs")
 
-	shutdown, handler := Init(context.Background(), Options{ServiceName: testServiceName})
+	shutdown, handler, _ := Init(context.Background(), Options{ServiceName: testServiceName})
 	if handler == nil {
 		t.Fatal("expected an OTLP slog handler")
 	}
@@ -108,7 +113,14 @@ func TestExportErrorHandlerDoesNotFanOut(t *testing.T) {
 		os.Stdout = previousStdout
 	})
 
-	_, _ = Init(context.Background(), Options{ServiceName: testServiceName})
+	shutdown, _, _ := Init(context.Background(), Options{ServiceName: testServiceName})
+
+	t.Cleanup(func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+
+		_ = shutdown(shutdownCtx)
+	})
 
 	var captured bytes.Buffer
 
@@ -146,7 +158,7 @@ func TestExportErrorHandlerDoesNotFanOut(t *testing.T) {
 }
 
 func TestPropagatorCarriesTraceContextAndBaggage(t *testing.T) {
-	if _, handler := Init(context.Background(), Options{ServiceName: testServiceName}); handler == nil {
+	if _, handler, _ := Init(context.Background(), Options{ServiceName: testServiceName}); handler == nil {
 		t.Fatal("expected an OTLP slog handler")
 	}
 
@@ -185,13 +197,160 @@ func TestTracerUsesConfiguredServiceName(t *testing.T) {
 
 	const customServiceName = "custom-service"
 
-	if _, handler := Init(context.Background(), Options{ServiceName: customServiceName}); handler == nil {
+	if _, handler, _ := Init(context.Background(), Options{ServiceName: customServiceName}); handler == nil {
 		t.Fatal("expected an OTLP slog handler")
 	}
 
 	if got := currentTracerName(); got != customServiceName {
 		t.Errorf("currentTracerName() = %q, want %q", got, customServiceName)
 	}
+}
+
+func TestExportsResourceAttributesAndTraceCorrelation(t *testing.T) {
+	var (
+		payloadMutex sync.Mutex
+		payloads     = make(map[string][]byte)
+	)
+
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			http.Error(writer, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
+
+		payloadMutex.Lock()
+
+		payloads[request.URL.Path] = append(payloads[request.URL.Path], body...)
+
+		payloadMutex.Unlock()
+
+		writer.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", server.URL+"/v1/traces")
+	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", server.URL+"/v1/logs")
+
+	shutdown, handler, status := Init(context.Background(), Options{
+		ServiceName:           "correlation-service",
+		AppVersion:            "v9.9.9",
+		DeploymentEnvironment: "test",
+		ResourceAttributes:    map[string]string{"service.namespace": "zau"},
+	})
+	if handler == nil || !status.Traces || !status.Logs {
+		t.Fatalf("Init() = handler %v, status %+v", handler, status)
+	}
+
+	ctx, span := Tracer().Start(context.Background(), "correlation-span")
+	slog.New(handler).InfoContext(ctx, "correlated log", "answer", 42)
+	span.End()
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	shutdownErr := shutdown(shutdownCtx)
+	if shutdownErr != nil {
+		t.Fatalf("shutdown() error = %v", shutdownErr)
+	}
+
+	payloadMutex.Lock()
+
+	tracePayload := append([]byte(nil), payloads["/v1/traces"]...)
+	logPayload := append([]byte(nil), payloads["/v1/logs"]...)
+
+	payloadMutex.Unlock()
+
+	var traceRequest collectortrace.ExportTraceServiceRequest
+
+	unmarshalErr := proto.Unmarshal(tracePayload, &traceRequest)
+	if unmarshalErr != nil {
+		t.Fatalf("unmarshal traces: %v", unmarshalErr)
+	}
+
+	if len(traceRequest.GetResourceSpans()) == 0 {
+		t.Fatal("no resource spans exported")
+	}
+
+	attributes := resourceAttributeMap(traceRequest.GetResourceSpans()[0].GetResource().GetAttributes())
+
+	wantAttributes := map[string]string{
+		"service.name":                "correlation-service",
+		"service.version":             "v9.9.9",
+		"deployment.environment.name": "test",
+		"deployment.environment":      "test",
+		"service.namespace":           "zau",
+	}
+
+	for key, want := range wantAttributes {
+		if got := attributes[key]; got != want {
+			t.Errorf("resource attribute %q = %q, want %q", key, got, want)
+		}
+	}
+
+	var foundSpan bool
+
+	for _, resourceSpans := range traceRequest.GetResourceSpans() {
+		for _, scopeSpans := range resourceSpans.GetScopeSpans() {
+			for _, exportedSpan := range scopeSpans.GetSpans() {
+				if exportedSpan.GetName() == "correlation-span" {
+					foundSpan = true
+				}
+			}
+		}
+	}
+
+	if !foundSpan {
+		t.Error("exported spans are missing correlation-span")
+	}
+
+	var logRequest collectorlog.ExportLogsServiceRequest
+
+	unmarshalErr = proto.Unmarshal(logPayload, &logRequest)
+	if unmarshalErr != nil {
+		t.Fatalf("unmarshal logs: %v", unmarshalErr)
+	}
+
+	spanContext := span.SpanContext()
+	traceID := spanContext.TraceID()
+	spanID := spanContext.SpanID()
+
+	var foundLog bool
+
+	for _, resourceLogs := range logRequest.GetResourceLogs() {
+		for _, scopeLogs := range resourceLogs.GetScopeLogs() {
+			for _, record := range scopeLogs.GetLogRecords() {
+				if record.GetBody().GetStringValue() != "correlated log" {
+					continue
+				}
+
+				foundLog = true
+
+				if !bytes.Equal(record.GetTraceId(), traceID[:]) {
+					t.Errorf("log trace_id = %x, want %s", record.GetTraceId(), traceID)
+				}
+
+				if !bytes.Equal(record.GetSpanId(), spanID[:]) {
+					t.Errorf("log span_id = %x, want %s", record.GetSpanId(), spanID)
+				}
+			}
+		}
+	}
+
+	if !foundLog {
+		t.Error("exported logs are missing correlated log")
+	}
+}
+
+func resourceAttributeMap(attributes []*commonpb.KeyValue) map[string]string {
+	result := make(map[string]string, len(attributes))
+
+	for _, attr := range attributes {
+		result[attr.GetKey()] = attr.GetValue().GetStringValue()
+	}
+
+	return result
 }
 
 func TestSamplerIsParentBasedAlwaysOn(t *testing.T) {

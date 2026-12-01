@@ -46,35 +46,58 @@ type Options struct {
 	AppVersion            string
 }
 
+// ExportStatus reports which signals have an exporter configured.
+type ExportStatus struct {
+	Traces bool
+	Logs   bool
+}
+
+var (
+	shutdownMu       sync.Mutex
+	previousShutdown func(context.Context) error
+)
+
+var (
+	traceExporterFactory = newTraceExporter
+	logExporterFactory   = newLogExporter
+)
+
 // Init initializes OpenTelemetry tracing and structured log export. Export is
 // best-effort: initialization degrades to stdout-only logging instead of
 // failing.
-func Init(ctx context.Context, opts Options) (func(context.Context) error, slog.Handler) {
+func Init(ctx context.Context, opts Options) (func(context.Context) error, slog.Handler, ExportStatus) {
 	noopShutdown := func(context.Context) error { return nil }
+
+	serviceName := serviceName(opts)
+	tracerName.Store(serviceName)
+	tracerVersion.Store(strings.TrimSpace(opts.AppVersion))
+
+	retirePreviousShutdown(ctx)
 
 	if opts.SDKDisabled {
 		slog.Info("Telemetry disabled via OTEL_SDK_DISABLED")
 
-		return noopShutdown, nil
+		return noopShutdown, nil, ExportStatus{}
 	}
 
-	serviceName := serviceName(opts)
-	tracerName.Store(serviceName)
+	if !otlpEndpointConfigured() {
+		slog.Warn("No OTLP endpoint configured; the SDK will target its localhost defaults")
+	}
 
 	res, resourceErr := resource.New(ctx,
 		resource.WithTelemetrySDK(),
 		resource.WithAttributes(standardResourceAttributes(opts)...),
 	)
 	if resourceErr != nil {
-		slog.Warn("Failed to build telemetry resource; continuing with defaults", "error", resourceErr)
+		slog.Warn("Failed to build telemetry resource; using config attributes only", "error", resourceErr)
 
-		if res == nil {
-			res = resource.Default()
-		}
+		res = resource.NewSchemaless(standardResourceAttributes(opts)...)
 	}
 
-	traceExporter := newTraceExporter(ctx)
-	logExporter := newLogExporter(ctx)
+	traceExporter := traceExporterFactory(ctx)
+	logExporter := logExporterFactory(ctx)
+
+	status := ExportStatus{Traces: traceExporter != nil, Logs: logExporter != nil}
 
 	tracerProviderOpts := []sdktrace.TracerProviderOption{
 		sdktrace.WithResource(res),
@@ -117,7 +140,11 @@ func Init(ctx context.Context, opts Options) (func(context.Context) error, slog.
 		propagation.Baggage{},
 	))
 
-	otelHandler := otelslog.NewHandler(serviceName, otelslog.WithLoggerProvider(loggerProvider))
+	var otelHandler slog.Handler
+
+	if logExporter != nil {
+		otelHandler = otelslog.NewHandler(serviceName, otelslog.WithLoggerProvider(loggerProvider))
+	}
 
 	shutdown := func(ctx context.Context) error {
 		ctx, cancel := context.WithTimeout(ctx, shutdownTimeout)
@@ -148,14 +175,55 @@ func Init(ctx context.Context, opts Options) (func(context.Context) error, slog.
 		return nil
 	}
 
-	return shutdown, otelHandler
+	rememberShutdown(shutdown)
+
+	return shutdown, otelHandler, status
+}
+
+func retirePreviousShutdown(ctx context.Context) {
+	shutdownMu.Lock()
+	previous := previousShutdown
+	previousShutdown = nil
+	shutdownMu.Unlock()
+
+	if previous == nil {
+		return
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+
+	// Retire asynchronously so a slow collector cannot block re-init.
+	go func() {
+		defer cancel()
+
+		_ = previous(shutdownCtx)
+	}()
+}
+
+func rememberShutdown(shutdown func(context.Context) error) {
+	shutdownMu.Lock()
+	defer shutdownMu.Unlock()
+
+	previousShutdown = shutdown
 }
 
 // Tracer returns a tracer from the current global OTel provider.
 // Resolving it on each call avoids retaining a tracer bound to an earlier
 // provider if Init is called more than once.
 func Tracer() trace.Tracer {
-	return otel.GetTracerProvider().Tracer(currentTracerName())
+	return otel.GetTracerProvider().Tracer(
+		currentTracerName(),
+		trace.WithInstrumentationVersion(currentTracerVersion()),
+	)
+}
+
+func currentTracerVersion() string {
+	version, _ := tracerVersion.Load().(string)
+	if version == "" {
+		return "dev"
+	}
+
+	return version
 }
 
 // currentTracerName returns the service name set during Init, falling back
@@ -169,7 +237,10 @@ func currentTracerName() string {
 	return name
 }
 
-var tracerName atomic.Value
+var (
+	tracerName    atomic.Value
+	tracerVersion atomic.Value
+)
 
 // RecordError marks the active span as failed and attaches the error.
 func RecordError(ctx context.Context, err error, message string) {
@@ -184,7 +255,25 @@ func serviceName(opts Options) string {
 		return name
 	}
 
+	if name := resourceAttribute(opts, "service.name"); name != "" {
+		return name
+	}
+
 	return DefaultServiceName
+}
+
+func otlpEndpointConfigured() bool {
+	for _, key := range []string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+	} {
+		if strings.TrimSpace(os.Getenv(key)) != "" {
+			return true
+		}
+	}
+
+	return false
 }
 
 func newTraceExporter(ctx context.Context) *otlptrace.Exporter {

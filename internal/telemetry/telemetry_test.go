@@ -9,6 +9,9 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
 )
 
 type otlpRequest struct {
@@ -18,7 +21,7 @@ type otlpRequest struct {
 }
 
 func TestInit_Disabled(t *testing.T) {
-	shutdown, handler := Init(context.Background(), Options{SDKDisabled: true})
+	shutdown, handler, status := Init(context.Background(), Options{SDKDisabled: true})
 
 	if shutdown == nil {
 		t.Fatal("shutdown func is nil")
@@ -26,6 +29,10 @@ func TestInit_Disabled(t *testing.T) {
 
 	if handler != nil {
 		t.Fatal("expected nil OTLP handler when telemetry is disabled")
+	}
+
+	if status.Traces || status.Logs {
+		t.Errorf("status = %+v, want no exporters when disabled", status)
 	}
 
 	// Should not block or error.
@@ -38,11 +45,11 @@ func TestInit_Disabled(t *testing.T) {
 	}
 }
 
-func TestInit_Enabled_NoExporter(t *testing.T) {
+func TestInit_EnabledWithoutConfiguredEndpoint(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	shutdown, handler := Init(ctx, Options{ServiceName: "test-service"})
+	shutdown, handler, status := Init(ctx, Options{ServiceName: "test-service"})
 	if shutdown == nil {
 		t.Fatal("shutdown func is nil")
 	}
@@ -51,12 +58,75 @@ func TestInit_Enabled_NoExporter(t *testing.T) {
 		t.Fatal("expected an OTLP slog handler when SDK is enabled")
 	}
 
+	if !status.Traces || !status.Logs {
+		t.Errorf("status = %+v, want both signals enabled with SDK defaults", status)
+	}
+
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
 
 	shutdownErr := shutdown(shutdownCtx)
 	if shutdownErr != nil {
 		t.Errorf("shutdown returned error: %v", shutdownErr)
+	}
+}
+
+func TestInit_DegradedWhenExportersFail(t *testing.T) {
+	originalTraceFactory := traceExporterFactory
+	originalLogFactory := logExporterFactory
+
+	t.Cleanup(func() {
+		traceExporterFactory = originalTraceFactory
+		logExporterFactory = originalLogFactory
+	})
+
+	traceExporterFactory = func(context.Context) *otlptrace.Exporter { return nil }
+	logExporterFactory = func(context.Context) *otlploghttp.Exporter { return nil }
+
+	shutdown, handler, status := Init(context.Background(), Options{ServiceName: "degraded-service"})
+	if handler != nil {
+		t.Errorf("handler = %v, want nil when log export is unavailable", handler)
+	}
+
+	if status.Traces || status.Logs {
+		t.Errorf("status = %+v, want both signals disabled", status)
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	shutdownErr := shutdown(shutdownCtx)
+	if shutdownErr != nil {
+		t.Errorf("shutdown() error = %v", shutdownErr)
+	}
+}
+
+func TestInit_ReplacesPreviousProvidersAndShutdownIsIdempotent(t *testing.T) {
+	_, firstHandler, firstStatus := Init(context.Background(), Options{ServiceName: "first-service"})
+	if firstHandler == nil || !firstStatus.Traces || !firstStatus.Logs {
+		t.Fatalf("first Init() = handler %v, status %+v", firstHandler, firstStatus)
+	}
+
+	shutdown, secondHandler, secondStatus := Init(context.Background(), Options{ServiceName: "second-service"})
+	if secondHandler == nil || !secondStatus.Traces || !secondStatus.Logs {
+		t.Fatalf("second Init() = handler %v, status %+v", secondHandler, secondStatus)
+	}
+
+	if got := currentTracerName(); got != "second-service" {
+		t.Errorf("currentTracerName() = %q, want second-service", got)
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	shutdownErr := shutdown(shutdownCtx)
+	if shutdownErr != nil {
+		t.Errorf("first shutdown() error = %v", shutdownErr)
+	}
+
+	shutdownErr = shutdown(shutdownCtx)
+	if shutdownErr != nil {
+		t.Errorf("second shutdown() error = %v", shutdownErr)
 	}
 }
 
@@ -80,7 +150,7 @@ func TestInit_ExportsToSDKConfiguredEndpoints(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", server.URL+"/v1/logs")
 	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Basic test-token")
 
-	shutdown, handler := Init(context.Background(), Options{
+	shutdown, handler, _ := Init(context.Background(), Options{
 		ServiceName:           "test-service",
 		DeploymentEnvironment: "test",
 		ResourceAttributes:    map[string]string{"deployment.environment": "test"},
@@ -140,7 +210,7 @@ func TestInit_GenericEndpointFromEnv(t *testing.T) {
 
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", server.URL)
 
-	shutdown, handler := Init(context.Background(), Options{ServiceName: "test-service"})
+	shutdown, handler, _ := Init(context.Background(), Options{ServiceName: "test-service"})
 	if handler == nil {
 		t.Fatal("expected an OTLP slog handler")
 	}
