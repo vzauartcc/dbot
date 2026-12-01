@@ -12,11 +12,6 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 )
 
-const (
-	defaultAttrCapacity = 5 + 10 // base + typical resource attr count
-)
-
-// standardResourceAttributes builds the standard set of resource attributes from config.
 func standardResourceAttributes(opts Options) []attribute.KeyValue {
 	environment := opts.DeploymentEnvironment
 
@@ -30,7 +25,7 @@ func standardResourceAttributes(opts Options) []attribute.KeyValue {
 		instanceID = override
 	}
 
-	attributes := make([]attribute.KeyValue, 0, defaultAttrCapacity)
+	attributes := make([]attribute.KeyValue, 0, 5+len(opts.ResourceAttributes))
 	attributes = append(attributes,
 		semconv.ServiceName(serviceName(opts)),
 		semconv.ServiceVersion(serviceVersion(version)),

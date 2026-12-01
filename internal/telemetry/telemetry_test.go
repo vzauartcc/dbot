@@ -35,7 +35,6 @@ func TestInit_Disabled(t *testing.T) {
 		t.Errorf("status = %+v, want no exporters when disabled", status)
 	}
 
-	// Should not block or error.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
 

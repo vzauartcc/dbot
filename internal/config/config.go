@@ -11,23 +11,19 @@ import (
 
 // Config holds all application configuration.
 type Config struct {
-	// Application
 	AppVersion string `env:"APP_VERSION" envDefault:"dev"`
 
-	// Discord
 	BotToken            string `env:"BOT_TOKEN,required"    envDefault:""`
 	DiscordServerID     string `env:"DISCORD_SERVER_ID"     envDefault:""`
 	LocalDevEnvironment bool   `env:"LOCAL_DEV_ENVIRONMENT" envDefault:"false"`
 
-	// API
 	APIURL string `env:"ZAU_API_URL"          envDefault:""`
 	APIKey string `env:"ZAU_API_KEY,required" envDefault:""`
 
-	// Redis
 	RedisURI string `env:"REDIS_URI" envDefault:"redis://localhost:6379"`
 
-	// Telemetry. Only these are parsed here; the OTel SDK reads the OTLP
-	// exporter variables (endpoints, headers, timeout) itself.
+	// Telemetry. Only these are parsed here; the SDK and telemetry package read
+	// the standard OTEL_* variables themselves.
 	OTELSDKDisabled        bool   `env:"OTEL_SDK_DISABLED"        envDefault:"false"`
 	OTELServiceName        string `env:"OTEL_SERVICE_NAME"`
 	OTELResourceAttributes EnvMap `env:"OTEL_RESOURCE_ATTRIBUTES" envDefault:""`

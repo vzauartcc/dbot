@@ -58,7 +58,7 @@ func run() error {
 		return fmt.Errorf("parse config: %w", err)
 	}
 
-	// Initialize telemetry first, then set up slog with the returned OTel handler.
+	// Initialize telemetry before installing the OTLP slog handler.
 	shutdown, otelHandler, exportStatus := telemetry.Init(ctx, telemetry.Options{
 		ServiceName:           cfg.OTELServiceName,
 		SDKDisabled:           cfg.OTELSDKDisabled,
@@ -74,13 +74,12 @@ func run() error {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTime)
 			defer cancel()
 
-			_ = shutdown(shutdownCtx) // Ignore flush errors per spec.
+			_ = shutdown(shutdownCtx)
 		})
 	}
 
 	defer flush()
 
-	// Set up slog with fan-out to stdout and OTLP (after telemetry.Init so OTel handler captures correct provider).
 	slog.SetDefault(slog.New(telemetry.NewOTelMultiHandler(otelHandler)))
 
 	logTelemetryStatus(exportStatus, cfg)

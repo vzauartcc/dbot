@@ -26,8 +26,8 @@ func HandleMessage(s *discordgo.Session, message *discordgo.MessageCreate) {
 	isATCSCCChannel := message.ChannelID == "544667260980297737" || message.ChannelID == "756596099103457301"
 	isSelf := s.State != nil && s.State.User != nil && message.Author.ID == s.State.User.ID
 
-	// ATCSCC ingestion intentionally processes bot messages; drop other bot
-	// traffic before creating a span so we do not pay for noise.
+	// ATCSCC channels intentionally ingest bot messages; filter other bot
+	// traffic before tracing.
 	if (isSelf || message.Author.Bot) && !isATCSCCChannel {
 		return
 	}

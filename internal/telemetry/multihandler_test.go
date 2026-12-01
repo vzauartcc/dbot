@@ -84,7 +84,6 @@ func TestMultiHandler_WithAttrs(t *testing.T) {
 
 	newHandler := mh.WithAttrs([]slog.Attr{{Key: "key", Value: slog.StringValue("value")}})
 
-	// Should return a new MultiHandler
 	if _, ok := newHandler.(*MultiHandler); !ok {
 		t.Error("WithAttrs should return a MultiHandler")
 	}

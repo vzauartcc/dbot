@@ -65,8 +65,7 @@ var (
 )
 
 // Init initializes OpenTelemetry tracing and structured log export. Export is
-// best-effort: initialization degrades to stdout-only logging instead of
-// failing.
+// best-effort: missing exporters are skipped instead of failing startup.
 func Init(ctx context.Context, opts Options) (func(context.Context) error, slog.Handler, ExportStatus) {
 	noopShutdown := func(context.Context) error { return nil }
 
@@ -152,9 +151,8 @@ func Init(ctx context.Context, opts Options) (func(context.Context) error, slog.
 		defer cancel()
 
 		// Flush traces and logs concurrently so one stalled export cannot
-		// consume the budget of the other. Errors are ignored per the
-		// migration spec: telemetry is best-effort and must not delay
-		// shutdown beyond the grace period.
+		// consume the budget of the other. Errors are intentionally ignored:
+		// telemetry must not delay shutdown.
 		var waitGroup sync.WaitGroup
 
 		waitGroup.Add(2)
@@ -227,8 +225,6 @@ func currentTracerVersion() string {
 	return version
 }
 
-// currentTracerName returns the service name set during Init, falling back
-// to the default.
 func currentTracerName() string {
 	name, _ := tracerName.Load().(string)
 	if name == "" {
