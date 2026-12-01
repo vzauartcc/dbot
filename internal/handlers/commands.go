@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -22,9 +21,11 @@ func handleApplicationCommands(
 ) {
 	commandName := i.ApplicationCommandData().Name
 
-	optionsJSON, err := json.Marshal(i.ApplicationCommandData().Options)
-	if err != nil {
-		optionsJSON = []byte("{}")
+	options := i.ApplicationCommandData().Options
+
+	optionNames := make([]string, len(options))
+	for index, option := range options {
+		optionNames[index] = option.Name
 	}
 
 	ctx, span := telemetry.Tracer().Start(context.Background(), "command."+commandName,
@@ -35,7 +36,8 @@ func handleApplicationCommands(
 			attribute.String("command.user_id", interactionUserID(i)),
 			attribute.String("interaction.id", i.ID),
 			attribute.String("interaction.type", interactionTypeString(i.Type)),
-			attribute.String("command.options", string(optionsJSON)),
+			attribute.Int("command.option_count", len(options)),
+			attribute.String("command.option_names", strings.Join(optionNames, ",")),
 		),
 	)
 	defer span.End()

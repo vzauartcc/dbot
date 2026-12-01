@@ -76,6 +76,10 @@ func GetRolesHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Int
 			"errors", errs,
 		)
 
+		if !slices.Contains(errs, helpers.ErrNoChanges) {
+			telemetry.RecordError(ctx, errors.Join(errs...), "role sync failed")
+		}
+
 		if slices.Contains(errs, helpers.ErrNoChanges) {
 			sendFollowUpMessage(ctx, s, i.Interaction, "getroles", "Roles synced! (No changes)")
 		} else {
@@ -97,6 +101,7 @@ func GetRolesHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Int
 				"member", helpers.GetMemberName(i.Member),
 				"error", err,
 			)
+			telemetry.RecordError(ctx, err, "send getroles response failed")
 		}
 
 		err = helpers.SetNickname(ctx, s, i.Member, user)
@@ -105,6 +110,7 @@ func GetRolesHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Int
 				"member", helpers.GetMemberName(i.Member),
 				"error", err,
 			)
+			telemetry.RecordError(ctx, err, "set nickname failed")
 		}
 	}
 }

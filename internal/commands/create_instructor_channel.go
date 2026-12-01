@@ -155,6 +155,7 @@ func CreateInstructorChannelHandler(ctx context.Context, s *discordgo.Session, i
 			"instructor", targetInstructor.Nick,
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "create instructor role failed")
 
 		sendFollowUpMessage(
 			ctx,
@@ -195,6 +196,7 @@ func CreateInstructorChannelHandler(ctx context.Context, s *discordgo.Session, i
 			"user_id", i.User.ID,
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "send instructor channel response failed")
 	}
 }
 
@@ -270,6 +272,7 @@ func createChannel(
 			"instructor", instructor.Nick,
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "create instructor channel failed")
 
 		err := helpers.GuildRoleDelete(s, i.GuildID, role.ID)
 		if err != nil {
@@ -277,6 +280,7 @@ func createChannel(
 				"role", role.Name,
 				"error", err,
 			)
+			telemetry.RecordError(ctx, err, "delete instructor role rollback failed")
 		}
 
 		sendFollowUpMessage(
@@ -301,6 +305,7 @@ func createChannel(
 			"instructor", instructor.Nick,
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "sort instructor channel failed")
 	}
 
 	return createdChannel

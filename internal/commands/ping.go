@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -30,5 +31,6 @@ func PingHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Interac
 			"member", helpers.GetMemberName(i.Member),
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "send ping response failed")
 	}
 }

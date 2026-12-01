@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 )
 
 func SendThinking(
@@ -31,6 +32,7 @@ func SendThinking(
 			"member", GetMemberName(i.Member),
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "send thinking response failed")
 
 		return false
 	}

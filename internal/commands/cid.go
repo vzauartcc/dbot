@@ -66,5 +66,6 @@ func CidHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Interact
 			"user_id", i.User.ID,
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "send cid response failed")
 	}
 }

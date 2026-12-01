@@ -170,6 +170,7 @@ func PirepHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Intera
 			"member", helpers.GetMemberName(i.Member),
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "send pirep report failed")
 
 		_, err2 := helpers.FollowupMessageCreate(s, i.Interaction, true, &discordgo.WebhookParams{
 			Content: "Command processed.",
@@ -180,6 +181,7 @@ func PirepHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Intera
 				"member", helpers.GetMemberName(i.Member),
 				"error", err2,
 			)
+			telemetry.RecordError(ctx, err2, "send pirep failure response failed")
 		}
 
 		return
@@ -194,6 +196,7 @@ func PirepHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Intera
 			"member", helpers.GetMemberName(i.Member),
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "send pirep confirmation failed")
 	}
 }
 

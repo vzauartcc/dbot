@@ -9,6 +9,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	zauapi "github.com/vzauartcc/dbot/internal/api"
 	"github.com/vzauartcc/dbot/internal/api/models"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -25,6 +26,7 @@ func StaffHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Intera
 	staff, err := zauapi.GetClient().GetStaff(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "Error getting staff members", "error", err)
+		telemetry.RecordError(ctx, err, "get staff failed")
 
 		sendFollowUpMessage(
 			ctx,
@@ -47,6 +49,7 @@ func StaffHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Intera
 			"member", helpers.GetMemberName(i.Member),
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "send staff response failed")
 	}
 }
 

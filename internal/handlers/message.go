@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -15,10 +16,22 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-var reminderMessages map[string]string
+var reminderMessages sync.Map
 
 func HandleMessage(s *discordgo.Session, message *discordgo.MessageCreate) {
-	// Start span for message handling
+	if message.Author == nil {
+		return
+	}
+
+	isATCSCCChannel := message.ChannelID == "544667260980297737" || message.ChannelID == "756596099103457301"
+	isSelf := s.State != nil && s.State.User != nil && message.Author.ID == s.State.User.ID
+
+	// ATCSCC ingestion intentionally processes bot messages; drop other bot
+	// traffic before creating a span so we do not pay for noise.
+	if (isSelf || message.Author.Bot) && !isATCSCCChannel {
+		return
+	}
+
 	tracer := telemetry.Tracer()
 
 	referencedMsgID := ""
@@ -43,18 +56,14 @@ func HandleMessage(s *discordgo.Session, message *discordgo.MessageCreate) {
 	)
 	defer span.End()
 
-	cfg, ok := models.GetConfig(message.GuildID)
-	if !ok {
-		return
-	}
-
-	if message.ChannelID == "544667260980297737" || message.ChannelID == "756596099103457301" {
+	if isATCSCCChannel {
 		handleAtcsccChannels(ctx, s, message)
 
 		return
 	}
 
-	if message.Author.ID == s.State.User.ID || message.Author.Bot {
+	cfg, ok := models.GetConfig(message.GuildID)
+	if !ok {
 		return
 	}
 
@@ -125,10 +134,6 @@ func handleRepostChannel(
 }
 
 func handleReminderChannel(ctx context.Context, s *discordgo.Session, message *discordgo.MessageCreate, content string) {
-	if reminderMessages == nil {
-		reminderMessages = make(map[string]string)
-	}
-
 	msgID, err := cache.GetReminderMessage(ctx, message.ChannelID)
 	if err != nil {
 		slog.ErrorContext(ctx, "Error getting reminder message from redis",
@@ -136,14 +141,15 @@ func handleReminderChannel(ctx context.Context, s *discordgo.Session, message *d
 			"error", err,
 		)
 
-		if reminderMessages[message.ChannelID] == "" {
+		storedMsgID, ok := reminderMessages.Load(message.ChannelID)
+		if !ok || storedMsgID == "" {
 			slog.InfoContext(ctx, "No existing reminder message, creating", "channel_id", message.ChannelID)
 			sendMessage(ctx, s, message.ChannelID, content)
 
 			return
 		}
 
-		msgID = reminderMessages[message.ChannelID]
+		msgID, _ = storedMsgID.(string)
 	}
 
 	oldReminderMessage, err := helpers.ChannelMessage(s, message.ChannelID, msgID)
@@ -187,7 +193,7 @@ func sendMessage(ctx context.Context, s *discordgo.Session, channelID, content s
 		return
 	}
 
-	reminderMessages[msg.ChannelID] = msg.ID
+	reminderMessages.Store(msg.ChannelID, msg.ID)
 
 	err = cache.SetReminderMessage(ctx, channelID, msg.ID)
 	if err != nil {

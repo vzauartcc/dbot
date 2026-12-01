@@ -2,9 +2,7 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
-	"time"
 
 	"github.com/bwmarrin/discordgo"
 	zauapi "github.com/vzauartcc/dbot/internal/api"
@@ -16,25 +14,28 @@ import (
 )
 
 func HandleGuildMemberAdd(s *discordgo.Session, event *discordgo.GuildMemberAdd) {
-	tracer := telemetry.Tracer()
-
-	memberRolesJSON, err := json.Marshal(event.Roles)
-	if err != nil {
-		memberRolesJSON = []byte("[]")
+	if event == nil || event.User == nil {
+		return
 	}
 
-	ctx, span := tracer.Start(context.Background(), "guild.member_add",
-		trace.WithAttributes(
-			attribute.String("guild.id", event.GuildID),
-			attribute.String("user.id", event.User.ID),
-			attribute.String("user.username", event.User.Username),
+	tracer := telemetry.Tracer()
+
+	attributes := []attribute.KeyValue{
+		attribute.String("guild.id", event.GuildID),
+		attribute.String("user.id", event.User.ID),
+		attribute.String("user.username", event.User.Username),
+		attribute.Bool("user.bot", event.User.Bot),
+	}
+
+	if event.Member != nil {
+		attributes = append(attributes,
 			attribute.String("member.nick", event.Nick),
-			attribute.String("member.roles", string(memberRolesJSON)),
+			attribute.Int("member.role_count", len(event.Roles)),
 			attribute.Bool("member.pending", event.Pending),
-			attribute.Bool("user.bot", event.User.Bot),
-			attribute.String("member.joined_at", event.JoinedAt.Format(time.RFC3339)),
-		),
-	)
+		)
+	}
+
+	ctx, span := tracer.Start(context.Background(), "guild.member_add", trace.WithAttributes(attributes...))
 	defer span.End()
 
 	cfg, ok := models.GetConfig(event.GuildID)
@@ -48,6 +49,7 @@ func HandleGuildMemberAdd(s *discordgo.Session, event *discordgo.GuildMemberAdd)
 			"member", helpers.GetMemberName(event.Member),
 			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "get user failed")
 
 		return
 	}
