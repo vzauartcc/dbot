@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 )
@@ -40,13 +41,20 @@ func (h *MultiHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h *MultiHandler) Handle(ctx context.Context, record slog.Record) error {
+	var errs []error
+
 	for _, handler := range h.handlers {
-		if handler.Enabled(ctx, record.Level) {
-			_ = handler.Handle(ctx, record)
+		if !handler.Enabled(ctx, record.Level) {
+			continue
+		}
+
+		handlerErr := handler.Handle(ctx, record)
+		if handlerErr != nil {
+			errs = append(errs, handlerErr)
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 func (h *MultiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
