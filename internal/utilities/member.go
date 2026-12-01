@@ -7,10 +7,14 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-func GetMemberName(m *discordgo.Member) string {
-	if strings.TrimSpace(m.Nick) != "" {
-		return fmt.Sprintf("%s (%s)", m.Nick, m.User.ID)
+func GetMemberName(member *discordgo.Member) string {
+	if member == nil || member.User == nil {
+		return "unknown"
 	}
 
-	return fmt.Sprintf("%s (%s)", m.User.Username, m.User.ID)
+	if strings.TrimSpace(member.Nick) != "" {
+		return fmt.Sprintf("%s (%s)", member.Nick, member.User.ID)
+	}
+
+	return fmt.Sprintf("%s (%s)", member.User.Username, member.User.ID)
 }

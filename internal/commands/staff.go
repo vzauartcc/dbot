@@ -18,7 +18,7 @@ var Staff = &discordgo.ApplicationCommand{
 }
 
 func StaffHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if !helpers.SendThinking(s, i, "staff", true) {
+	if !helpers.SendThinking(ctx, s, i, "staff", true) {
 		return
 	}
 

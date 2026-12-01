@@ -58,7 +58,7 @@ func (m *Manager) AutoGiveRoles(ctx context.Context) {
 		userIDs[i] = user.DiscordID
 	}
 
-	members := m.FetchGuildMembers(guildID)
+	members := m.FetchGuildMembers(ctx, guildID)
 
 	membersByID := make(map[string]*discordgo.Member)
 	toRemove := make([]*discordgo.Member, 0)
@@ -80,7 +80,7 @@ func (m *Manager) AutoGiveRoles(ctx context.Context) {
 
 		rolesToAdd := helpers.RolesToAdd(cfg, user)
 
-		errs := helpers.ExchangeRoles(m.Session, member, cfg, rolesToAdd, "Scheduled Role Sync")
+		errs := helpers.ExchangeRoles(ctx, m.Session, member, cfg, rolesToAdd, "Scheduled Role Sync")
 		for _, err := range errs {
 			if !errors.Is(err, helpers.ErrNoChanges) {
 				slog.ErrorContext(ctx, "[AutoRoles] Error syncing roles",
@@ -90,7 +90,7 @@ func (m *Manager) AutoGiveRoles(ctx context.Context) {
 			}
 		}
 
-		err = helpers.SetNickname(m.Session, member, user)
+		err = helpers.SetNickname(ctx, m.Session, member, user)
 		if err != nil && !strings.Contains(err.Error(), "HTTP 403 Forbidden") {
 			slog.ErrorContext(ctx, "[AutoRoles] Error setting nickname",
 				"member", helpers.GetMemberName(member),
@@ -115,7 +115,7 @@ func (m *Manager) AutoGiveRoles(ctx context.Context) {
 	}
 }
 
-func (m *Manager) FetchGuildMembers(guildID string) []*discordgo.Member {
+func (m *Manager) FetchGuildMembers(ctx context.Context, guildID string) []*discordgo.Member {
 	var members []*discordgo.Member
 
 	stop := make(chan struct{})
@@ -139,7 +139,7 @@ func (m *Manager) FetchGuildMembers(guildID string) []*discordgo.Member {
 
 	err := helpers.RequestGuildMembers(m.Session, guildID, "", 0, nonce, false)
 	if err != nil {
-		slog.Error("[AutoRoles] Error fetching members", "error", err)
+		slog.ErrorContext(ctx, "[AutoRoles] Error fetching members", "error", err)
 
 		return nil
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -39,7 +40,7 @@ var CreateInstructorChannel = &discordgo.ApplicationCommand{
 }
 
 func CreateInstructorChannelHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if !helpers.SendThinking(s, i, "create-instructor-channel", true) {
+	if !helpers.SendThinking(ctx, s, i, "create-instructor-channel", true) {
 		return
 	}
 
@@ -68,6 +69,13 @@ func CreateInstructorChannelHandler(ctx context.Context, s *discordgo.Session, i
 
 	targetInstructor, err := helpers.GuildMember(s, i.GuildID, targetUser.ID)
 	if err != nil {
+		slog.ErrorContext(ctx, "Error retrieving target instructor for /create-instructor-channel",
+			"user_id", targetUser.ID,
+			"guild_id", i.GuildID,
+			"error", err,
+		)
+		telemetry.RecordError(ctx, err, "get guild member failed")
+
 		sendFollowUpMessage(
 			ctx,
 			s,

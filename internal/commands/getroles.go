@@ -9,6 +9,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	zauapi "github.com/vzauartcc/dbot/internal/api"
 	"github.com/vzauartcc/dbot/internal/api/models"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -25,7 +26,7 @@ var GiveRoles = &discordgo.ApplicationCommand{
 }
 
 func GetRolesHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if !helpers.SendThinking(s, i, "getroles", false) {
+	if !helpers.SendThinking(ctx, s, i, "getroles", false) {
 		return
 	}
 
@@ -49,6 +50,12 @@ func GetRolesHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Int
 
 	user, err := zauapi.GetClient().GetUserByID(ctx, i.Member.User.ID)
 	if err != nil {
+		slog.ErrorContext(ctx, "Error verifying user for /getroles",
+			"user_id", i.Member.User.ID,
+			"error", err,
+		)
+		telemetry.RecordError(ctx, err, "get user failed")
+
 		sendFollowUpMessage(
 			ctx,
 			s,
@@ -62,7 +69,7 @@ func GetRolesHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Int
 
 	rolesToGive := helpers.RolesToAdd(cfg, user)
 
-	errs := helpers.ExchangeRoles(s, i.Member, cfg, rolesToGive, "/getroles Command")
+	errs := helpers.ExchangeRoles(ctx, s, i.Member, cfg, rolesToGive, "/getroles Command")
 	if len(errs) != 0 {
 		slog.ErrorContext(ctx, "Error processing /getroles",
 			"user_id", i.Member.User.ID,
@@ -92,7 +99,7 @@ func GetRolesHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Int
 			)
 		}
 
-		err = helpers.SetNickname(s, i.Member, user)
+		err = helpers.SetNickname(ctx, s, i.Member, user)
 		if err != nil {
 			slog.ErrorContext(ctx, "Error updating nickname",
 				"member", helpers.GetMemberName(i.Member),

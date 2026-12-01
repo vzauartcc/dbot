@@ -15,7 +15,7 @@ var Ping = &discordgo.ApplicationCommand{
 }
 
 func PingHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if !helpers.SendThinking(s, i, "ping", true) {
+	if !helpers.SendThinking(ctx, s, i, "ping", true) {
 		return
 	}
 

@@ -64,7 +64,7 @@ func (m *Manager) UpdateOnlineControllers(ctx context.Context) {
 			Embeds:  &[]*discordgo.MessageEmbed{embed},
 		}
 
-		err := helpers.TryMessageEdit(m.Session, edit, "Online Controllers")
+		err := helpers.TryMessageEdit(ctx, m.Session, edit, "Online Controllers")
 		if err == nil {
 			return
 		}

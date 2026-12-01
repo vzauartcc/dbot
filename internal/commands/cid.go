@@ -7,6 +7,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	zauapi "github.com/vzauartcc/dbot/internal/api"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -25,7 +26,7 @@ var CID = &discordgo.ApplicationCommand{
 }
 
 func CidHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if !helpers.SendThinking(s, i, "cid", true) {
+	if !helpers.SendThinking(ctx, s, i, "cid", true) {
 		return
 	}
 
@@ -34,6 +35,12 @@ func CidHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Interact
 
 	user, err := zauapi.GetClient().GetUserByID(ctx, targetUser.ID)
 	if err != nil {
+		slog.ErrorContext(ctx, "Error retrieving user for /cid",
+			"user_id", targetUser.ID,
+			"error", err,
+		)
+		telemetry.RecordError(ctx, err, "get user failed")
+
 		sendFollowUpMessage(
 			ctx,
 			s,

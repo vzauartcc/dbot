@@ -137,26 +137,29 @@ func main() {
 
 	err = cache.ConnectRedis(ctx)
 	if err != nil {
-		slog.Error("Error connecting to Redis", "error", err)
+		slog.ErrorContext(ctx, "Error connecting to Redis", "error", err)
 	}
 
 	err = s.Open()
 	if err != nil {
-		slog.Error("Error opening bot connection", "error", err)
+		slog.ErrorContext(ctx, "Error opening bot connection", "error", err)
 
 		return
 	}
 	defer s.Close()
 
-	bot.RegisterCommands(s)
+	bot.RegisterCommands(ctx, s)
 
-	runner := tasks.SetupTasks(s)
+	runner := tasks.SetupTasks(ctx, s)
 
 	runner.Start()
 
-	slog.Info("Tasks running", "count", len(runner.Entries()))
+	slog.InfoContext(ctx, "Tasks running", "count", len(runner.Entries()))
 
 	<-ctx.Done()
+
+	shutdownCtx, shutdownSpan := telemetry.Tracer().Start(context.Background(), "app.shutdown")
+	defer shutdownSpan.End()
 
 	disconnectHandler()
 
@@ -164,14 +167,14 @@ func main() {
 
 	<-stopCtx.Done()
 
-	slog.Info("Shutting down...")
+	slog.InfoContext(shutdownCtx, "Shutting down...")
 
 	cache.DisconnectRedis()
 
-	err = bot.UnregisterCommands(s)
+	err = bot.UnregisterCommands(shutdownCtx, s)
 	if err != nil {
-		slog.Error("Error deleting application commands", "error", err)
+		slog.ErrorContext(shutdownCtx, "Error deleting application commands", "error", err)
 	}
 
-	slog.Info("Application commands deleted!")
+	slog.InfoContext(shutdownCtx, "Application commands deleted!")
 }

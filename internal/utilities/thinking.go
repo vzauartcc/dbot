@@ -1,12 +1,19 @@
 package helpers
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-func SendThinking(s *discordgo.Session, i *discordgo.InteractionCreate, cmd string, ephemeral bool) bool {
+func SendThinking(
+	ctx context.Context,
+	s *discordgo.Session,
+	i *discordgo.InteractionCreate,
+	cmd string,
+	ephemeral bool,
+) bool {
 	var flags discordgo.MessageFlags
 	if ephemeral {
 		flags = discordgo.MessageFlagsEphemeral
@@ -19,7 +26,7 @@ func SendThinking(s *discordgo.Session, i *discordgo.InteractionCreate, cmd stri
 		},
 	})
 	if err != nil {
-		slog.Error("Error sending thinking response",
+		slog.ErrorContext(ctx, "Error sending thinking response",
 			"command", cmd,
 			"member", GetMemberName(i.Member),
 			"error", err,

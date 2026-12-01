@@ -104,7 +104,7 @@ func (c *Config) SetIronMicMessage(ctx context.Context, messageID string, api Co
 
 	c.updateConfig(ctx, api)
 
-	slog.Info("Updated Iron Mic message", "old", old, "new", messageID)
+	slog.InfoContext(ctx, "Updated Iron Mic message", "old", old, "new", messageID)
 }
 
 func (c *Config) GetManagedRoles() []ManagedRole {
@@ -128,16 +128,16 @@ func (c *Config) SetOnlineMessage(ctx context.Context, messageID string, api Con
 
 	c.updateConfig(ctx, api)
 
-	slog.Info("Updated Online Controllers message", "old", old, "new", messageID)
+	slog.InfoContext(ctx, "Updated Online Controllers message", "old", old, "new", messageID)
 }
 
 func (c *Config) updateConfig(ctx context.Context, service ConfigUpdater) {
 	_, err := service.UpdateConfig(ctx, c.GuildID, c)
 	if err != nil {
-		slog.Error("Error updating config", "error", err)
+		slog.ErrorContext(ctx, "Error updating config", "error", err)
 
 		return
 	}
 
-	slog.Info("Successfully updated config!")
+	slog.InfoContext(ctx, "Successfully updated config!")
 }

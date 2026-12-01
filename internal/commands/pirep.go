@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -121,7 +122,7 @@ var Pirep = &discordgo.ApplicationCommand{
 }
 
 func PirepHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if !helpers.SendThinking(s, i, "pirep", true) {
+	if !helpers.SendThinking(ctx, s, i, "pirep", true) {
 		return
 	}
 
@@ -148,6 +149,12 @@ func PirepHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Intera
 
 	report, err := buildPirep(opts)
 	if err != nil {
+		slog.ErrorContext(ctx, "Error building /pirep report",
+			"member", helpers.GetMemberName(i.Member),
+			"error", err,
+		)
+		telemetry.RecordError(ctx, err, "build pirep failed")
+
 		sendFollowUpMessage(ctx, s, i.Interaction, "pirep", err.Error())
 		_, _ = helpers.FollowupMessageCreate(s, i.Interaction, true, &discordgo.WebhookParams{
 			Content: "Command processed.",

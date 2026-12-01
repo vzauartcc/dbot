@@ -82,14 +82,14 @@ func IsSessionReady() bool {
 	return sessionReady.Load()
 }
 
-func GetReminderMessage(channelID string) (string, error) {
+func GetReminderMessage(ctx context.Context, channelID string) (string, error) {
 	if instance == nil || instance.client == nil {
 		return "", ErrNotConnected
 	}
 
 	key := "dbot:reminder:" + channelID
 
-	result, err := instance.client.Get(instance.ctx, key).Result()
+	result, err := instance.client.Get(ctx, key).Result()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
 			return "", nil
@@ -101,14 +101,14 @@ func GetReminderMessage(channelID string) (string, error) {
 	return result, nil
 }
 
-func SetReminderMessage(channelID string, messageID string) error {
+func SetReminderMessage(ctx context.Context, channelID string, messageID string) error {
 	if instance == nil || instance.client == nil {
 		return ErrNotConnected
 	}
 
 	key := "dbot:reminder:" + channelID
 
-	err := instance.client.Set(instance.ctx, key, messageID, 0).Err()
+	err := instance.client.Set(ctx, key, messageID, 0).Err()
 	if err != nil {
 		return err
 	}
@@ -117,47 +117,52 @@ func SetReminderMessage(channelID string, messageID string) error {
 }
 
 func StartRedisQueue(s *discordgo.Session) {
+	ctx := context.Background()
+	if instance != nil && instance.ctx != nil {
+		ctx = instance.ctx
+	}
+
 	cfg, err := config.ParseConfig()
 	if err != nil {
-		slog.Error("Failed to parse config for Redis queue", "error", err)
+		slog.ErrorContext(ctx, "Failed to parse config for Redis queue", "error", err)
 
 		return
 	}
 
 	if strings.TrimSpace(cfg.DiscordServerID) == "" {
-		slog.Info("Redis queue skipped due to no DISCORD_SERVER_ID")
+		slog.InfoContext(ctx, "Redis queue skipped due to no DISCORD_SERVER_ID")
 
 		return
 	}
 
-	slog.Info("Listening for Discord link events...")
+	slog.InfoContext(ctx, "Listening for Discord link events...")
 
 	guildID := cfg.DiscordServerID
 
 	for {
 		if instance == nil || instance.client == nil {
-			slog.Info("Redis queue aborted due to no Redis connection")
+			slog.InfoContext(ctx, "Redis queue aborted due to no Redis connection")
 
 			return
 		}
 
 		if !sessionReady.Load() {
-			slog.Info("Session not ready, waiting for reconnect...")
+			slog.InfoContext(ctx, "Session not ready, waiting for reconnect...")
 			time.Sleep(5 * time.Second)
 
 			continue
 		}
 
-		result, err := instance.client.BRPop(instance.ctx, 0, "dbot:new_discord_user", "dbot:remove_discord_user", "dbot:update_user", "dbot:config_update", "dbot:student_assignment").
+		result, err := instance.client.BRPop(ctx, 0, "dbot:new_discord_user", "dbot:remove_discord_user", "dbot:update_user", "dbot:config_update", "dbot:student_assignment").
 			Result()
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				slog.Info("Redis queue stopped, context closed")
+				slog.InfoContext(ctx, "Redis queue stopped, context closed")
 
 				return
 			}
 
-			slog.Error("Error during Redis queue", "error", err)
+			slog.ErrorContext(ctx, "Error during Redis queue", "error", err)
 
 			continue
 		}
@@ -181,7 +186,7 @@ func StartRedisQueue(s *discordgo.Session) {
 
 		cfg, ok := models.GetConfig(guildID)
 		if !ok {
-			slog.Info("Skipping due to missing config", "queue", queueName)
+			slog.InfoContext(ctx, "Skipping due to missing config", "queue", queueName)
 			span.End()
 
 			continue
@@ -197,7 +202,7 @@ func StartRedisQueue(s *discordgo.Session) {
 		case "dbot:remove_discord_user":
 			handleUserRemove(ctx, s, guildID, result[1], cfg)
 		default:
-			slog.Warn("Unknown queue event", "queue", queueName)
+			slog.WarnContext(ctx, "Unknown queue event", "queue", queueName)
 		}
 
 		span.End()
@@ -243,6 +248,7 @@ func handleStudentAssignment(
 
 	if assignment.StudentID != "" && assignment.InstructorCID != 0 {
 		helpers.ProcessStudentAssignment(
+			ctx,
 			s,
 			*cfg,
 			assignment.StudentID,
@@ -289,7 +295,7 @@ func handleUserUpdate(
 
 	rolesToGive := helpers.RolesToAdd(cfg, user)
 
-	errs := helpers.ExchangeRoles(s, member, cfg, rolesToGive, "Redis Role Sync")
+	errs := helpers.ExchangeRoles(ctx, s, member, cfg, rolesToGive, "Redis Role Sync")
 	if len(errs) != 0 {
 		slog.ErrorContext(ctx, "Error processing Redis Role Sync",
 			"discord_id", user.DiscordID,

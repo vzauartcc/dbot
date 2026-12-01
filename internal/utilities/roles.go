@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -109,6 +110,7 @@ func calculateRoles(
 }
 
 func ExchangeRoles(
+	ctx context.Context,
 	s *discordgo.Session,
 	member *discordgo.Member,
 	cfg *models.Config,
@@ -124,7 +126,7 @@ func ExchangeRoles(
 	}
 
 	if !slices.Contains(member.Roles, syncRole) && reason != "/getroles Command" {
-		slog.Info("Skipping role sync due to missing SYNC role",
+		slog.InfoContext(ctx, "Skipping role sync due to missing SYNC role",
 			"member", GetMemberName(member),
 		)
 
@@ -139,7 +141,7 @@ func ExchangeRoles(
 
 	errors := make([]error, 0)
 
-	slog.Info("Role exchange report",
+	slog.InfoContext(ctx, "Role exchange report",
 		"member", GetMemberName(member),
 		"add", strings.Join(rolesToAdd, ", "),
 		"del", strings.Join(rolesToRemove, ", "),
@@ -182,7 +184,7 @@ func ExchangeRoles(
 
 	allRoles, err := GuildRoles(s, cfg.GuildID)
 	if err != nil {
-		slog.Error("Error getting roles for role report", "error", err)
+		slog.ErrorContext(ctx, "Error getting roles for role report", "error", err)
 
 		return errors
 	}
@@ -219,13 +221,14 @@ func ExchangeRoles(
 		),
 	)
 	if err != nil {
-		slog.Error("Error sending role change report message", "error", err)
+		slog.ErrorContext(ctx, "Error sending role change report message", "error", err)
 	}
 
 	return errors
 }
 
 func ProcessStudentAssignment(
+	ctx context.Context,
 	s *discordgo.Session,
 	cfg models.Config,
 	studentID string,
@@ -236,24 +239,24 @@ func ProcessStudentAssignment(
 
 	member, err := GuildMember(s, cfg.GetGuildID(), studentID)
 	if err != nil {
-		slog.Error("Error getting student", "error", err)
+		slog.ErrorContext(ctx, "Error getting student", "error", err)
 
 		return
 	}
 
 	if member == nil {
-		slog.Info("Student not found")
+		slog.InfoContext(ctx, "Student not found")
 
-		sendTAFailureMessage(s, studentID, "Member not found")
+		sendTAFailureMessage(ctx, s, studentID, "Member not found")
 
 		return
 	}
 
 	allRoles, err := s.GuildRoles(cfg.GetGuildID())
 	if err != nil {
-		slog.Error("Error getting guild roles", "error", err)
+		slog.ErrorContext(ctx, "Error getting guild roles", "error", err)
 
-		sendTAFailureMessage(s, GetMemberName(member), "Unable to retrieve roles")
+		sendTAFailureMessage(ctx, s, GetMemberName(member), "Unable to retrieve roles")
 
 		return
 	}
@@ -266,12 +269,13 @@ func ProcessStudentAssignment(
 			if added {
 				err = GuildMemberRoleAdd(s, cfg.GetGuildID(), studentID, role.ID)
 				if err != nil {
-					slog.Error("Error adding 'In Training' role",
+					slog.ErrorContext(ctx, "Error adding 'In Training' role",
 						"member", GetMemberName(member),
 						"error", err,
 					)
 
 					sendTAFailureMessage(
+						ctx,
 						s,
 						GetMemberName(member),
 						"Failed to assign In Training role",
@@ -280,12 +284,13 @@ func ProcessStudentAssignment(
 			} else {
 				err = GuildMemberRoleRemove(s, cfg.GetGuildID(), studentID, role.ID)
 				if err != nil {
-					slog.Error("Error removing 'In Training' role",
+					slog.ErrorContext(ctx, "Error removing 'In Training' role",
 						"member", GetMemberName(member),
 						"error", err,
 					)
 
 					sendTAFailureMessage(
+						ctx,
 						s,
 						GetMemberName(member),
 						"Failed to remove In Training role",
@@ -306,7 +311,7 @@ func ProcessStudentAssignment(
 		// Student needs to be added to the instructor's role.
 		if added {
 			if slices.Contains(member.Roles, role.ID) {
-				slog.Info("Member already has role",
+				slog.InfoContext(ctx, "Member already has role",
 					"member", GetMemberName(member),
 					"role", role.Name,
 				)
@@ -316,12 +321,13 @@ func ProcessStudentAssignment(
 
 			err = GuildMemberRoleAdd(s, cfg.GetGuildID(), studentID, role.ID)
 			if err != nil {
-				slog.Error("Error adding student role",
+				slog.ErrorContext(ctx, "Error adding student role",
 					"member", GetMemberName(member),
 					"error", err,
 				)
 
 				sendTAFailureMessage(
+					ctx,
 					s,
 					GetMemberName(member),
 					"Failed to assign instructor's Student role",
@@ -330,7 +336,7 @@ func ProcessStudentAssignment(
 				continue
 			}
 
-			slog.Info("Added role to member",
+			slog.InfoContext(ctx, "Added role to member",
 				"role", role.Name,
 				"member", GetMemberName(member),
 			)
@@ -341,31 +347,31 @@ func ProcessStudentAssignment(
 		}
 
 		if !slices.Contains(member.Roles, role.ID) {
-			slog.Info("No student role to remove for member",
+			slog.InfoContext(ctx, "No student role to remove for member",
 				"member", GetMemberName(member),
 			)
 
-			sendTAFailureMessage(s, GetMemberName(member), "No instructor's Student role to remove")
+			sendTAFailureMessage(ctx, s, GetMemberName(member), "No instructor's Student role to remove")
 
 			continue
 		}
 
 		err = GuildMemberRoleRemove(s, cfg.GetGuildID(), studentID, role.ID)
 		if err != nil {
-			slog.Error("Error removing role",
+			slog.ErrorContext(ctx, "Error removing role",
 				"role", role.Name,
 				"member", GetMemberName(member),
 				"error", err,
 			)
 
-			sendTAFailureMessage(s, GetMemberName(member), "Failed to remove role "+role.Name)
+			sendTAFailureMessage(ctx, s, GetMemberName(member), "Failed to remove role "+role.Name)
 		}
 
 		continue
 	}
 
 	if !matched {
-		slog.Info("Did not find role to modify on student",
+		slog.InfoContext(ctx, "Did not find role to modify on student",
 			"member", GetMemberName(member),
 		)
 	}
@@ -376,7 +382,7 @@ func ProcessStudentAssignment(
 
 	channels, err := s.GuildChannels(cfg.GetGuildID())
 	if err != nil {
-		slog.Error("Error getting guild channels", "error", err)
+		slog.ErrorContext(ctx, "Error getting guild channels", "error", err)
 
 		return
 	}
@@ -401,7 +407,7 @@ func ProcessStudentAssignment(
 			),
 		})
 		if err != nil {
-			slog.Error("Error sending welcome message",
+			slog.ErrorContext(ctx, "Error sending welcome message",
 				"member", GetMemberName(member),
 				"error", err,
 			)
@@ -409,7 +415,7 @@ func ProcessStudentAssignment(
 	}
 }
 
-func sendTAFailureMessage(s *discordgo.Session, name, reason string) {
+func sendTAFailureMessage(ctx context.Context, s *discordgo.Session, name, reason string) {
 	_, err := ChannelMessageSend(
 		s,
 		"",
@@ -420,6 +426,6 @@ func sendTAFailureMessage(s *discordgo.Session, name, reason string) {
 		),
 	)
 	if err != nil {
-		slog.Error("Error sending TA failure message", "error", err)
+		slog.ErrorContext(ctx, "Error sending TA failure message", "error", err)
 	}
 }

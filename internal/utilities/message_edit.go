@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"time"
@@ -10,7 +11,12 @@ import (
 
 var waitTimes = []time.Duration{0, 1 * time.Second, 5 * time.Second, 10 * time.Second}
 
-func TryMessageEdit(s *discordgo.Session, edit *discordgo.MessageEdit, msg string) error {
+func TryMessageEdit(
+	ctx context.Context,
+	s *discordgo.Session,
+	edit *discordgo.MessageEdit,
+	msg string,
+) error {
 	var err error
 
 	for _, delay := range waitTimes {
@@ -26,7 +32,7 @@ func TryMessageEdit(s *discordgo.Session, edit *discordgo.MessageEdit, msg strin
 			break
 		}
 
-		slog.Warn("Retrying message edit due to error",
+		slog.WarnContext(ctx, "Retrying message edit due to error",
 			"message", msg,
 			"error", err,
 		)

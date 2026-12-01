@@ -54,7 +54,7 @@ func HandleGuildMemberAdd(s *discordgo.Session, event *discordgo.GuildMemberAdd)
 
 	rolesToAdd := helpers.RolesToAdd(cfg, user)
 
-	errs := helpers.ExchangeRoles(s, event.Member, cfg, rolesToAdd, "GuildMemberAdd Event")
+	errs := helpers.ExchangeRoles(ctx, s, event.Member, cfg, rolesToAdd, "GuildMemberAdd Event")
 	for _, err := range errs {
 		slog.ErrorContext(ctx, "[GuildMemberAdd] Error syncing role",
 			"member", helpers.GetMemberName(event.Member),
@@ -62,7 +62,7 @@ func HandleGuildMemberAdd(s *discordgo.Session, event *discordgo.GuildMemberAdd)
 		)
 	}
 
-	err = helpers.SetNickname(s, event.Member, user)
+	err = helpers.SetNickname(ctx, s, event.Member, user)
 	if err != nil {
 		slog.ErrorContext(ctx, "[GuildMemberAdd] Error setting nickname",
 			"member", helpers.GetMemberName(event.Member),

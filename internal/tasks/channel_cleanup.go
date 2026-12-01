@@ -2,12 +2,14 @@ package tasks
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/vzauartcc/dbot/internal/api/models"
 	"github.com/vzauartcc/dbot/internal/cache"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -22,7 +24,17 @@ func (m *Manager) CleanupChannels(ctx context.Context) {
 
 	for _, cfg := range models.GetConfigs() {
 		for channelID, keepMsgID := range cfg.GetCleanupChannels() {
-			messages := fetchAllMessages(m.Session, channelID)
+			messages, err := fetchAllMessages(ctx, m.Session, channelID)
+			if err != nil {
+				slog.ErrorContext(ctx, "Error fetching channel messages for cleanup",
+					"channel_id", channelID,
+					"error", err,
+				)
+				telemetry.RecordError(ctx, err, "fetch channel messages failed")
+
+				continue
+			}
+
 			count, errored, total := 0, 0, 0
 
 			for _, msg := range messages {
@@ -56,15 +68,20 @@ func (m *Manager) CleanupChannels(ctx context.Context) {
 	}
 }
 
-func fetchAllMessages(s *discordgo.Session, channelID string) []*discordgo.Message {
+func fetchAllMessages(ctx context.Context, s *discordgo.Session, channelID string) ([]*discordgo.Message, error) {
 	var retval []*discordgo.Message
 
 	beforeID := ""
 
 	for {
+		ctxErr := ctx.Err()
+		if ctxErr != nil {
+			return retval, ctxErr
+		}
+
 		messages, err := helpers.ChannelMessages(s, channelID, 100, beforeID, "", "")
 		if err != nil {
-			break
+			return retval, fmt.Errorf("fetch messages for channel %s: %w", channelID, err)
 		}
 
 		retval = append(retval, messages...)
@@ -76,5 +93,5 @@ func fetchAllMessages(s *discordgo.Session, channelID string) []*discordgo.Messa
 		beforeID = messages[len(messages)-1].ID
 	}
 
-	return retval
+	return retval, nil
 }

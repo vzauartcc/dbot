@@ -12,6 +12,7 @@ import (
 	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -20,38 +21,40 @@ func handleApplicationCommands(
 	i *discordgo.InteractionCreate,
 ) {
 	commandName := i.ApplicationCommandData().Name
-	if handler, ok := commands.CommandHandlers[commandName]; ok {
-		// Start root span for this command
-		tracer := telemetry.Tracer()
 
-		optionsJSON, err := json.Marshal(i.ApplicationCommandData().Options)
-		if err != nil {
-			optionsJSON = []byte("{}")
-		}
+	optionsJSON, err := json.Marshal(i.ApplicationCommandData().Options)
+	if err != nil {
+		optionsJSON = []byte("{}")
+	}
 
-		ctx, span := tracer.Start(context.Background(), "command."+commandName,
-			trace.WithAttributes(
-				attribute.String("command.name", commandName),
-				attribute.String("command.guild_id", i.GuildID),
-				attribute.String("command.channel_id", i.ChannelID),
-				attribute.String("command.user_id", i.Member.User.ID),
-				attribute.String("interaction.id", i.ID),
-				attribute.String("interaction.type", interactionTypeString(i.Type)),
-				attribute.String("command.options", string(optionsJSON)),
-			),
-		)
-		defer span.End()
+	ctx, span := telemetry.Tracer().Start(context.Background(), "command."+commandName,
+		trace.WithAttributes(
+			attribute.String("command.name", commandName),
+			attribute.String("command.guild_id", i.GuildID),
+			attribute.String("command.channel_id", i.ChannelID),
+			attribute.String("command.user_id", interactionUserID(i)),
+			attribute.String("interaction.id", i.ID),
+			attribute.String("interaction.type", interactionTypeString(i.Type)),
+			attribute.String("command.options", string(optionsJSON)),
+		),
+	)
+	defer span.End()
 
-		logCommand(ctx, i)
-
-		// Run handler with span in context
-		handler(ctx, s, i)
-	} else {
-		slog.WarnContext(context.Background(), "Received interaction for a command not registered",
+	handler, ok := commands.CommandHandlers[commandName]
+	if !ok {
+		slog.WarnContext(ctx, "Received interaction for a command not registered",
 			"command", commandName,
 			"member", helpers.GetMemberName(i.Member),
 		)
+
+		span.SetStatus(codes.Error, "unregistered command")
+
+		return
 	}
+
+	logCommand(ctx, i)
+
+	handler(ctx, s, i)
 }
 
 func logCommand(ctx context.Context, i *discordgo.InteractionCreate) {
@@ -75,6 +78,18 @@ func logCommand(ctx context.Context, i *discordgo.InteractionCreate) {
 		"command", name,
 		"options", optionsString,
 	)
+}
+
+func interactionUserID(i *discordgo.InteractionCreate) string {
+	if i.Member != nil && i.Member.User != nil {
+		return i.Member.User.ID
+	}
+
+	if i.User != nil {
+		return i.User.ID
+	}
+
+	return ""
 }
 
 func interactionTypeString(interactionType discordgo.InteractionType) string {

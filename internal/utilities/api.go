@@ -10,15 +10,6 @@ import (
 
 var ErrDevEnvironment = errors.New("discord api call skip due to dev environment")
 
-func isDevEnvironment() bool {
-	cfg, err := config.ParseConfig()
-	if err != nil {
-		return false
-	}
-
-	return cfg.IsDev()
-}
-
 // ApplicationCommands
 
 func ApplicationCommands(
@@ -26,7 +17,7 @@ func ApplicationCommands(
 	guildID string,
 	options ...discordgo.RequestOption,
 ) ([]*discordgo.ApplicationCommand, error) {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return nil, ErrDevEnvironment
 	}
 
@@ -39,7 +30,7 @@ func ApplicationCommandCreate(
 	cmd *discordgo.ApplicationCommand,
 	options ...discordgo.RequestOption,
 ) (*discordgo.ApplicationCommand, error) {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return nil, ErrDevEnvironment
 	}
 
@@ -51,7 +42,7 @@ func ApplicationCommandDelete(
 	guildID, cmdID string,
 	options ...discordgo.RequestOption,
 ) error {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return ErrDevEnvironment
 	}
 
@@ -86,7 +77,7 @@ func GuildMemberAdd(
 	data *discordgo.GuildMemberAddParams,
 	options ...discordgo.RequestOption,
 ) error {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return ErrDevEnvironment
 	}
 
@@ -98,7 +89,7 @@ func GuildMemberNickname(
 	guildID, userID, nickname string,
 	options ...discordgo.RequestOption,
 ) error {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return ErrDevEnvironment
 	}
 
@@ -110,7 +101,7 @@ func GuildMemberRoleAdd(
 	guildID, userID, roleID string,
 	options ...discordgo.RequestOption,
 ) error {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return ErrDevEnvironment
 	}
 
@@ -122,7 +113,7 @@ func GuildMemberRoleRemove(
 	guildID, userID, roleID string,
 	options ...discordgo.RequestOption,
 ) error {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return ErrDevEnvironment
 	}
 
@@ -146,7 +137,7 @@ func GuildRoleCreate(
 	roleParams *discordgo.RoleParams,
 	options ...discordgo.RequestOption,
 ) (*discordgo.Role, error) {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return nil, ErrDevEnvironment
 	}
 
@@ -158,7 +149,7 @@ func GuildRoleDelete(
 	guildID, roleID string,
 	options ...discordgo.RequestOption,
 ) error {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return ErrDevEnvironment
 	}
 
@@ -173,7 +164,7 @@ func GuildChannelCreateComplex(
 	createData discordgo.GuildChannelCreateData,
 	options ...discordgo.RequestOption,
 ) (*discordgo.Channel, error) {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return nil, ErrDevEnvironment
 	}
 
@@ -185,7 +176,7 @@ func ChannelEdit(
 	channelID string,
 	editData *discordgo.ChannelEdit,
 ) (*discordgo.Channel, error) {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return nil, ErrDevEnvironment
 	}
 
@@ -200,7 +191,7 @@ func InteractionRespond(
 	resp *discordgo.InteractionResponse,
 	options ...discordgo.RequestOption,
 ) error {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return ErrDevEnvironment
 	}
 
@@ -214,7 +205,7 @@ func FollowupMessageCreate(
 	data *discordgo.WebhookParams,
 	options ...discordgo.RequestOption,
 ) (*discordgo.Message, error) {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return nil, ErrDevEnvironment
 	}
 
@@ -248,7 +239,7 @@ func ChannelMessageEditComplex(
 	msg *discordgo.MessageEdit,
 	options ...discordgo.RequestOption,
 ) (*discordgo.Message, error) {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return nil, ErrDevEnvironment
 	}
 
@@ -260,7 +251,7 @@ func ChannelMessageSend(
 	channelID, content string,
 	options ...discordgo.RequestOption,
 ) (*discordgo.Message, error) {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return nil, ErrDevEnvironment
 	}
 
@@ -273,7 +264,7 @@ func ChannelMessageSendComplex(
 	data *discordgo.MessageSend,
 	options ...discordgo.RequestOption,
 ) (*discordgo.Message, error) {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return nil, ErrDevEnvironment
 	}
 
@@ -286,7 +277,7 @@ func ChannelMessageSendEmbed(
 	embed *discordgo.MessageEmbed,
 	options ...discordgo.RequestOption,
 ) (*discordgo.Message, error) {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return nil, ErrDevEnvironment
 	}
 
@@ -298,7 +289,7 @@ func ChannelMessageDelete(
 	channelID, messageID string,
 	options ...discordgo.RequestOption,
 ) error {
-	if isDevEnvironment() {
+	if config.IsDevEnvironment() {
 		return ErrDevEnvironment
 	}
 

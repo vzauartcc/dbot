@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"context"
 	"log/slog"
 	"slices"
 	"strings"
@@ -9,7 +10,12 @@ import (
 	"github.com/vzauartcc/dbot/internal/api/models"
 )
 
-func SetNickname(s *discordgo.Session, member *discordgo.Member, user models.User) error {
+func SetNickname(
+	ctx context.Context,
+	s *discordgo.Session,
+	member *discordgo.Member,
+	user models.User,
+) error {
 	var err error
 
 	newNick := calculateNewNickname(user)
@@ -21,7 +27,7 @@ func SetNickname(s *discordgo.Session, member *discordgo.Member, user models.Use
 	})
 
 	if newNick != member.Nick && !isStaff {
-		slog.Info("Updating nickname",
+		slog.InfoContext(ctx, "Updating nickname",
 			"member", GetMemberName(member),
 			"new_nick", newNick,
 		)

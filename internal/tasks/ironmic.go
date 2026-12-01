@@ -44,7 +44,7 @@ func (m *Manager) UpdateIronMic(ctx context.Context) {
 			Embeds:  &[]*discordgo.MessageEmbed{embed},
 		}
 
-		err := helpers.TryMessageEdit(m.Session, edit, "Iron Mic")
+		err := helpers.TryMessageEdit(ctx, m.Session, edit, "Iron Mic")
 		if err == nil {
 			return
 		}

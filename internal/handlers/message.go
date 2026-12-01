@@ -129,7 +129,7 @@ func handleReminderChannel(ctx context.Context, s *discordgo.Session, message *d
 		reminderMessages = make(map[string]string)
 	}
 
-	msgID, err := cache.GetReminderMessage(message.ChannelID)
+	msgID, err := cache.GetReminderMessage(ctx, message.ChannelID)
 	if err != nil {
 		slog.ErrorContext(ctx, "Error getting reminder message from redis",
 			"channel_id", message.ChannelID,
@@ -189,7 +189,7 @@ func sendMessage(ctx context.Context, s *discordgo.Session, channelID, content s
 
 	reminderMessages[msg.ChannelID] = msg.ID
 
-	err = cache.SetReminderMessage(channelID, msg.ID)
+	err = cache.SetReminderMessage(ctx, channelID, msg.ID)
 	if err != nil {
 		slog.ErrorContext(ctx, "Error setting reminder message in redis",
 			"channel_id", channelID,
