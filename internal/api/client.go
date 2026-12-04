@@ -133,8 +133,10 @@ func generateJWT(ctx context.Context) string {
 		return ""
 	}
 
+	now := time.Now()
 	claims := &jwt.RegisteredClaims{
-		ExpiresAt: jwt.NewNumericDate(time.Now().Add(30 * time.Second)),
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(30 * time.Second)),
 		Subject:   "dbot",
 	}
 
