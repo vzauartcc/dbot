@@ -285,18 +285,20 @@ func validateJWT(t *testing.T, key, tokenStr string) {
 	}
 
 	if claims.IssuedAt == nil {
-		t.Error("Expected iat claim, got nil\n")
-	} else if claims.ExpiresAt == nil {
-		t.Error("Expected exp claim, got nil\n")
-	} else {
-		lifespan := claims.ExpiresAt.Time.Sub(claims.IssuedAt.Time)
-		if lifespan <= 0 || lifespan > 60*time.Second {
-			t.Errorf("Expected lifespan in (0s, 60s], got %s\n", lifespan)
-		}
+		t.Fatal("Expected iat claim, got nil\n")
+	}
 
-		if age := time.Since(claims.IssuedAt.Time); age > 65*time.Second {
-			t.Errorf("Expected token age <= 65s, got %s\n", age)
-		}
+	if claims.ExpiresAt == nil {
+		t.Fatal("Expected exp claim, got nil\n")
+	}
+
+	lifespan := claims.ExpiresAt.Sub(claims.IssuedAt.Time)
+	if lifespan <= 0 || lifespan > 60*time.Second {
+		t.Errorf("Expected lifespan in (0s, 60s], got %s\n", lifespan)
+	}
+
+	if age := time.Since(claims.IssuedAt.Time); age > 65*time.Second {
+		t.Errorf("Expected token age <= 65s, got %s\n", age)
 	}
 
 	if !claims.IsValidAt(time.Now()) {

@@ -24,24 +24,24 @@ projects:
     # Define secrets for each environment
     secrets:
       dev:
+        BOT_TOKEN: ''
         DISCORD_SERVER_ID: ''
-        DISCORD_TOKEN: ''
         ZAU_API_KEY: ''
         ZAU_API_URL: ''
         REDIS_URI: ''
         OTEL_SDK_DISABLED: 'true'
 
       stg:
+        BOT_TOKEN: ''
         DISCORD_SERVER_ID: ''
-        DISCORD_TOKEN: ''
         ZAU_API_KEY: ''
         ZAU_API_URL: ''
         REDIS_URI: ''
         OTEL_SDK_DISABLED: 'true'
 
       prd:
+        BOT_TOKEN: ''
         DISCORD_SERVER_ID: ''
-        DISCORD_TOKEN: ''
         ZAU_API_KEY: ''
         ZAU_API_URL: ''
         REDIS_URI: ''
