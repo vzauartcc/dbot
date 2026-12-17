@@ -1,24 +1,25 @@
 package tasks
 
 import (
-	"log"
+	"context"
+	"log/slog"
 
 	zauapi "github.com/vzauartcc/dbot/internal/api"
 	"github.com/vzauartcc/dbot/internal/api/models"
 )
 
-func (m *Manager) FetchBotConfigs() {
-	log.Println("Fetching all configs...")
+func (m *Manager) FetchBotConfigs(ctx context.Context) {
+	slog.InfoContext(ctx, "Fetching all configs...")
 
-	cfgs, err := zauapi.GetClient().GetConfigs()
+	cfgs, err := zauapi.GetClient().GetConfigs(ctx)
 	if err != nil {
-		log.Printf("Error getting bot configurations: %v\n", err)
+		slog.ErrorContext(ctx, "Error getting bot configurations", "error", err)
 
 		return
 	}
 
 	for _, cfg := range cfgs {
-		log.Println("Caching config for guild", cfg.GuildID)
+		slog.InfoContext(ctx, "Caching config for guild", "guild_id", cfg.GuildID)
 
 		models.CacheConfig(cfg)
 	}

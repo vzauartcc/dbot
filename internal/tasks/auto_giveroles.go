@@ -1,8 +1,9 @@
 package tasks
 
 import (
+	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -13,16 +14,23 @@ import (
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
-func (m *Manager) AutoGiveRoles() {
+func (m *Manager) AutoGiveRoles(ctx context.Context) {
 	if !cache.IsSessionReady() {
-		log.Println("[AutoRoles] Skipping AutoGiveRoles: session not ready")
+		slog.InfoContext(ctx, "[AutoRoles] Skipping AutoGiveRoles: session not ready")
 
 		return
 	}
 
-	cfg, ok := models.GetConfig(helpers.GetMainDiscordServerID())
+	guildID := m.GuildID
+	if guildID == "" {
+		slog.ErrorContext(ctx, "[AutoRoles] Skipping AutoGiveRoles: no guild ID configured")
+
+		return
+	}
+
+	cfg, ok := models.GetConfig(guildID)
 	if !ok {
-		log.Println("[AutoRoles] Skipping AutoGiveRoles due to no config")
+		slog.InfoContext(ctx, "[AutoRoles] Skipping AutoGiveRoles due to no config")
 
 		return
 	}
@@ -37,9 +45,9 @@ func (m *Manager) AutoGiveRoles() {
 		}
 	}
 
-	users, err := zauapi.GetClient().GetUsers()
+	users, err := zauapi.GetClient().GetUsers(ctx)
 	if err != nil {
-		log.Printf("[AutoRoles] Error getting linked accounts for AutoGiveRoles task: %v\n", err)
+		slog.ErrorContext(ctx, "[AutoRoles] Error getting linked accounts for AutoGiveRoles task", "error", err)
 
 		return
 	}
@@ -49,7 +57,7 @@ func (m *Manager) AutoGiveRoles() {
 		userIDs[i] = user.DiscordID
 	}
 
-	members := m.FetchGuildMembers(helpers.GetMainDiscordServerID())
+	members := m.FetchGuildMembers(ctx, guildID)
 
 	membersByID := make(map[string]*discordgo.Member)
 	toRemove := make([]*discordgo.Member, 0)
@@ -71,23 +79,21 @@ func (m *Manager) AutoGiveRoles() {
 
 		rolesToAdd := helpers.RolesToAdd(cfg, user)
 
-		errs := helpers.ExchangeRoles(m.Session, member, cfg, rolesToAdd, "Scheduled Role Sync")
+		errs := helpers.ExchangeRoles(ctx, m.Session, member, cfg, rolesToAdd, "Scheduled Role Sync", true)
 		for _, err := range errs {
 			if !errors.Is(err, helpers.ErrNoChanges) {
-				log.Printf(
-					"[AutoRoles] Error syncing roles for %s: %v\n",
-					helpers.GetMemberName(member),
-					err,
+				slog.ErrorContext(ctx, "[AutoRoles] Error syncing roles",
+					"member", helpers.GetMemberName(member),
+					"error", err,
 				)
 			}
 		}
 
-		err = helpers.SetNickname(m.Session, member, user)
+		err = helpers.SetNickname(ctx, m.Session, member, user)
 		if err != nil && !strings.Contains(err.Error(), "HTTP 403 Forbidden") {
-			log.Printf(
-				"[AutoRoles] Error setting nickname for %s: %v\n",
-				helpers.GetMemberName(member),
-				err,
+			slog.ErrorContext(ctx, "[AutoRoles] Error setting nickname",
+				"member", helpers.GetMemberName(member),
+				"error", err,
 			)
 		}
 	}
@@ -100,16 +106,15 @@ func (m *Manager) AutoGiveRoles() {
 			syncRole,
 		)
 		if err != nil {
-			log.Printf(
-				"[AutoRoles] Error removing sync role from %s: %v\n",
-				helpers.GetMemberName(toRemove),
-				err,
+			slog.ErrorContext(ctx, "[AutoRoles] Error removing sync role",
+				"member", helpers.GetMemberName(toRemove),
+				"error", err,
 			)
 		}
 	}
 }
 
-func (m *Manager) FetchGuildMembers(guildID string) []*discordgo.Member {
+func (m *Manager) FetchGuildMembers(ctx context.Context, guildID string) []*discordgo.Member {
 	var members []*discordgo.Member
 
 	stop := make(chan struct{})
@@ -133,7 +138,7 @@ func (m *Manager) FetchGuildMembers(guildID string) []*discordgo.Member {
 
 	err := helpers.RequestGuildMembers(m.Session, guildID, "", 0, nonce, false)
 	if err != nil {
-		log.Printf("[AutoRoles] Error fetching members: %v\n", err)
+		slog.ErrorContext(ctx, "[AutoRoles] Error fetching members", "error", err)
 
 		return nil
 	}

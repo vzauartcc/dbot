@@ -1,13 +1,15 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strconv"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -119,13 +121,14 @@ var Pirep = &discordgo.ApplicationCommand{
 	},
 }
 
-func PirepHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if !helpers.SendThinking(s, i, "pirep", true) {
+func PirepHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
+	if !helpers.SendThinking(ctx, s, i, "pirep", true) {
 		return
 	}
 
 	if i.ChannelID != "756591476569276544" {
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i.Interaction,
 			"pirep",
@@ -146,7 +149,13 @@ func PirepHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 
 	report, err := buildPirep(opts)
 	if err != nil {
-		sendFollowUpMessage(s, i.Interaction, "pirep", err.Error())
+		slog.ErrorContext(ctx, "Error building /pirep report",
+			"member", helpers.GetMemberName(i.Member),
+			"error", err,
+		)
+		telemetry.RecordError(ctx, err, "build pirep failed")
+
+		sendFollowUpMessage(ctx, s, i.Interaction, "pirep", err.Error())
 		_, _ = helpers.FollowupMessageCreate(s, i.Interaction, true, &discordgo.WebhookParams{
 			Content: "Command processed.",
 			Flags:   discordgo.MessageFlagsEphemeral,
@@ -157,22 +166,22 @@ func PirepHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 
 	_, err = helpers.ChannelMessageSend(s, i.ChannelID, report)
 	if err != nil {
-		log.Printf(
-			"Error sending response for /pirep for %s: %v\n",
-			helpers.GetMemberName(i.Member),
-			err,
+		slog.ErrorContext(ctx, "Error sending response for /pirep",
+			"member", helpers.GetMemberName(i.Member),
+			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "send pirep report failed")
 
 		_, err2 := helpers.FollowupMessageCreate(s, i.Interaction, true, &discordgo.WebhookParams{
 			Content: "Command processed.",
 			Flags:   discordgo.MessageFlagsEphemeral,
 		})
 		if err2 != nil {
-			log.Printf(
-				"Error sending failure for /pirep for %s: %v\n",
-				helpers.GetMemberName(i.Member),
-				err2,
+			slog.ErrorContext(ctx, "Error sending failure for /pirep",
+				"member", helpers.GetMemberName(i.Member),
+				"error", err2,
 			)
+			telemetry.RecordError(ctx, err2, "send pirep failure response failed")
 		}
 
 		return
@@ -183,11 +192,11 @@ func PirepHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		Flags:   discordgo.MessageFlagsEphemeral,
 	})
 	if err != nil {
-		log.Printf(
-			"Error sending confirmation for /pirep for %s: %v\n",
-			helpers.GetMemberName(i.Member),
-			err,
+		slog.ErrorContext(ctx, "Error sending confirmation for /pirep",
+			"member", helpers.GetMemberName(i.Member),
+			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "send pirep confirmation failed")
 	}
 }
 

@@ -1,6 +1,7 @@
 package zauapi
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
@@ -11,12 +12,16 @@ import (
 
 	"github.com/cristalhq/jwt/v5"
 	"github.com/vzauartcc/dbot/internal/api/models"
+	"github.com/vzauartcc/dbot/internal/config"
 )
 
 func initClient(t *testing.T, srvURL string) {
-	t.Setenv("ZAU_API_URL", srvURL)
-	t.Setenv("ZAU_API_KEY", "testkey")
-	Init()
+	t.Helper()
+
+	err := Init(context.Background(), &config.Config{APIURL: srvURL, APIKey: "testkey"})
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
 }
 
 // Test successful GetUsers call with correct headers and JSON decoding.
@@ -39,7 +44,7 @@ func TestGetUsersSuccess(t *testing.T) {
 
 	client := GetClient()
 
-	got, err := client.GetUsers()
+	got, err := client.GetUsers(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v\n", err)
 	}
@@ -73,7 +78,7 @@ func TestGetUsersBadStatus(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetUsers()
+	_, err := GetClient().GetUsers(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "api returned bad status") {
 		t.Fatalf("expected ErrStatusCode error, got %v\n", err)
 	}
@@ -91,7 +96,7 @@ func TestGetUsersBadJSON(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetUsers()
+	_, err := GetClient().GetUsers(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "api returned invalid json") {
 		t.Fatalf("expected ErrDecoding error, got %v\n", err)
 	}
@@ -115,7 +120,7 @@ func TestGetUserByIDSuccess(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	got, err := GetClient().GetUserByID("2")
+	got, err := GetClient().GetUserByID(context.Background(), "2")
 	if err != nil {
 		t.Fatalf("unexpected error: %v\n", err)
 	}
@@ -143,7 +148,7 @@ func TestGetUserByIDBadStatus(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetUserByID("2")
+	_, err := GetClient().GetUserByID(context.Background(), "2")
 	if err == nil || !strings.Contains(err.Error(), "api returned bad status") {
 		t.Fatalf("expected ErrStatusCode, got %v\n", err)
 	}
@@ -170,7 +175,7 @@ func TestGetIronMicSuccess(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetIronMic()
+	_, err := GetClient().GetIronMic(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v\n", err)
 	}
@@ -199,7 +204,7 @@ func TestGetOnlineATCSuccess(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetOnlineATC()
+	_, err := GetClient().GetOnlineATC(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v\n", err)
 	}
@@ -228,7 +233,7 @@ func TestGetStaffSuccess(t *testing.T) {
 
 	initClient(t, srv.URL)
 
-	_, err := GetClient().GetStaff()
+	_, err := GetClient().GetStaff(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v\n", err)
 	}
@@ -241,12 +246,14 @@ func TestGetStaffSuccess(t *testing.T) {
 
 // Test JWT generation.
 func TestGenerateJWT(t *testing.T) {
-	t.Setenv("LOCAL_DEV_ENVIRONMENT", "true")
-
 	testKey := "super-secret-test-key"
-	t.Setenv("ZAU_API_KEY", testKey)
 
-	tokenStr := generateJWT()
+	err := Init(context.Background(), &config.Config{APIURL: "http://localhost", APIKey: testKey})
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+
+	tokenStr := generateJWT(context.Background())
 
 	if tokenStr == "" {
 		t.Fatal("Expected token string, got empty string\n")
@@ -275,6 +282,23 @@ func validateJWT(t *testing.T, key, tokenStr string) {
 
 	if claims.Subject != "dbot" {
 		t.Errorf("Expected subject 'dbot', got '%s'\n", claims.Subject)
+	}
+
+	if claims.IssuedAt == nil {
+		t.Fatal("Expected iat claim, got nil\n")
+	}
+
+	if claims.ExpiresAt == nil {
+		t.Fatal("Expected exp claim, got nil\n")
+	}
+
+	lifespan := claims.ExpiresAt.Sub(claims.IssuedAt.Time)
+	if lifespan <= 0 || lifespan > 60*time.Second {
+		t.Errorf("Expected lifespan in (0s, 60s], got %s\n", lifespan)
+	}
+
+	if age := time.Since(claims.IssuedAt.Time); age > 65*time.Second {
+		t.Errorf("Expected token age <= 65s, got %s\n", age)
 	}
 
 	if !claims.IsValidAt(time.Now()) {
