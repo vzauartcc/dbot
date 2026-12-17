@@ -2,70 +2,139 @@ package main
 
 import (
 	"context"
-	"log"
+	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	zauapi "github.com/vzauartcc/dbot/internal/api"
 	"github.com/vzauartcc/dbot/internal/bot"
 	"github.com/vzauartcc/dbot/internal/cache"
+	"github.com/vzauartcc/dbot/internal/config"
 	"github.com/vzauartcc/dbot/internal/tasks"
-	helpers "github.com/vzauartcc/dbot/internal/utilities"
+	"github.com/vzauartcc/dbot/internal/telemetry"
+)
+
+const (
+	maxRetries         = 5
+	shutdownGrace      = 15 * time.Second
+	shutdownDeadline   = 20 * time.Second
+	telemetryFlushTime = 5 * time.Second
 )
 
 var (
 	retryCount int
-	maxRetries = 5
 	retryMutex sync.Mutex
 )
 
 func main() {
+	err := run()
+	if err != nil {
+		slog.Error("Fatal error", "error", err)
+
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	// Ensure early startup logs (including telemetry setup) go to stdout even
+	// before the OTLP fan-out handler is installed.
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	})))
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	zauapi.Init()
-
-	s, err := discordgo.New("Bot " + helpers.GetBotToken())
+	cfg, err := config.ParseConfig()
 	if err != nil {
-		log.Println("Invalid bot parameters: ", err)
-
-		return
+		return fmt.Errorf("parse config: %w", err)
 	}
+
+	// Initialize telemetry before installing the OTLP slog handler.
+	shutdown, otelHandler, exportStatus := telemetry.Init(ctx, telemetry.Options{
+		ServiceName:           cfg.OTELServiceName,
+		SDKDisabled:           cfg.OTELSDKDisabled,
+		DeploymentEnvironment: cfg.OTELDeploymentEnvironment(),
+		ResourceAttributes:    cfg.OTELResourceAttributes,
+		AppVersion:            cfg.AppVersion,
+	})
+
+	var flushOnce sync.Once
+
+	flush := func() {
+		flushOnce.Do(func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTime)
+			defer cancel()
+
+			_ = shutdown(shutdownCtx)
+		})
+	}
+
+	defer flush()
+
+	slog.SetDefault(slog.New(telemetry.NewOTelMultiHandler(otelHandler)))
+
+	logTelemetryStatus(exportStatus, cfg)
+
+	err = zauapi.Init(ctx, cfg)
+	if err != nil {
+		return fmt.Errorf("initialize api client: %w", err)
+	}
+
+	s, err := discordgo.New("Bot " + cfg.BotToken)
+	if err != nil {
+		return fmt.Errorf("create discord session: %w", err)
+	}
+
+	instrumentDiscordClient(s)
 
 	bot.RegisterHandlers(s)
 
 	// Special registration for the Ready event to handle retry logic.
 	s.AddHandler(func(s *discordgo.Session, _ *discordgo.Ready) {
+		ctx, span := telemetry.Tracer().Start(context.Background(), "discord.ready")
+		defer span.End()
+
 		retryMutex.Lock()
 		defer retryMutex.Unlock()
 
 		retryCount = 0
 
-		log.Println("==========>  Bot is ready!")
+		slog.InfoContext(ctx, "Bot is ready!")
 
 		cache.SetSessionReady(true)
 
-		go cache.StartRedisQueue(s)
+		go cache.StartRedisQueue(s, cfg)
 	})
 
 	// Special registration for the Resumed event to handle retry logic.
 	s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Resumed) {
+		ctx, span := telemetry.Tracer().Start(context.Background(), "discord.resumed")
+		defer span.End()
+
 		retryMutex.Lock()
 		defer retryMutex.Unlock()
 
 		retryCount = 0
 
-		log.Println("==========>  Bot reconnected!")
+		slog.InfoContext(ctx, "Bot reconnected!")
 
 		cache.SetSessionReady(true)
 	})
 
-	// Special registration for the Disconnect event to handle retry logic..
-	disconnectHandler := s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Disconnect) {
-		log.Println("==========>  Discord connection lost, waiting for reconnect...")
+	disconnect := func(ctx context.Context) {
+		ctx, span := telemetry.Tracer().Start(ctx, "discord.disconnect")
+		defer span.End()
+
+		slog.InfoContext(ctx, "Discord connection lost, waiting for reconnect...")
 
 		cache.SetSessionReady(false)
 
@@ -74,9 +143,14 @@ func main() {
 
 		retryCount++
 		if retryCount > maxRetries {
-			log.Printf("Max retries reached, exiting...")
+			slog.InfoContext(ctx, "Max retries reached, exiting...")
 			stop()
 		}
+	}
+
+	// Special registration for the Disconnect event to handle retry logic.
+	s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Disconnect) {
+		disconnect(context.Background())
 	})
 
 	s.Identify.Intents = discordgo.IntentGuilds |
@@ -84,49 +158,109 @@ func main() {
 		discordgo.IntentMessageContent | discordgo.IntentGuildMessageReactions |
 		discordgo.IntentDirectMessages | discordgo.IntentDirectMessageReactions
 
-	if helpers.GetIsDevEnvironment() {
+	if cfg.IsDev() {
 		s.LogLevel = discordgo.LogInformational
 	} else {
 		s.LogLevel = discordgo.LogWarning
 	}
 
-	err = cache.ConnectRedis(ctx)
+	err = cache.ConnectRedis(ctx, cfg)
 	if err != nil {
-		log.Printf("Error connecting to Redis: %v\n", err)
+		slog.ErrorContext(ctx, "Error connecting to Redis", "error", err)
 	}
 
 	err = s.Open()
 	if err != nil {
-		log.Printf("Error opening bot connection: %s\n", err)
-
-		return
+		return fmt.Errorf("open discord connection: %w", err)
 	}
 	defer s.Close()
 
-	bot.RegisterCommands(s)
+	bot.RegisterCommands(ctx, s, cfg)
 
-	runner := tasks.SetupTasks(s)
+	runner := tasks.SetupTasks(ctx, s, cfg)
 
 	runner.Start()
 
-	log.Printf("Tasks running: %d\n", len(runner.Entries()))
+	slog.InfoContext(ctx, "Tasks running", "count", len(runner.Entries()))
 
 	<-ctx.Done()
 
-	disconnectHandler()
+	shutdownCtx, shutdownSpan := telemetry.Tracer().Start(context.WithoutCancel(ctx), "app.shutdown")
+	defer shutdownSpan.End()
+
+	shutdownCtx, cancelShutdown := context.WithTimeout(shutdownCtx, shutdownDeadline)
+	defer cancelShutdown()
+
+	disconnect(shutdownCtx)
 
 	stopCtx := runner.Stop()
 
-	<-stopCtx.Done()
+	select {
+	case <-stopCtx.Done():
+	case <-time.After(shutdownGrace):
+		slog.WarnContext(shutdownCtx, "Task drain timed out", "grace", shutdownGrace)
+	}
 
-	log.Println("Shutting down...")
+	slog.InfoContext(shutdownCtx, "Shutting down...")
 
 	cache.DisconnectRedis()
 
-	err = bot.UnregisterCommands(s)
+	err = bot.UnregisterCommands(shutdownCtx, s)
 	if err != nil {
-		log.Printf("Error deleting application commands: %v\n", err)
+		slog.ErrorContext(shutdownCtx, "Error deleting application commands", "error", err)
 	}
 
-	log.Println("Application commands deleted!")
+	slog.InfoContext(shutdownCtx, "Application commands deleted!")
+
+	shutdownSpan.End()
+	flush()
+
+	return nil
+}
+
+func logTelemetryStatus(status telemetry.ExportStatus, cfg *config.Config) {
+	if cfg.OTELSDKDisabled {
+		slog.Info("Telemetry disabled via OTEL_SDK_DISABLED",
+			"service", cfg.OTELServiceName,
+			"version", cfg.AppVersion,
+		)
+
+		return
+	}
+
+	switch {
+	case !status.Traces && !status.Logs:
+		slog.Warn("Telemetry exporters unavailable; stdout logging only",
+			"service", cfg.OTELServiceName,
+			"version", cfg.AppVersion,
+		)
+	case !status.Traces:
+		slog.Warn("OTLP trace export unavailable; logs enabled",
+			"service", cfg.OTELServiceName,
+			"version", cfg.AppVersion,
+		)
+	case !status.Logs:
+		slog.Warn("OTLP log export unavailable; stdout logging only",
+			"service", cfg.OTELServiceName,
+			"version", cfg.AppVersion,
+		)
+	default:
+		slog.Info("Telemetry initialized",
+			"service", cfg.OTELServiceName,
+			"version", cfg.AppVersion,
+		)
+	}
+}
+
+func instrumentDiscordClient(s *discordgo.Session) {
+	if s.Client == nil {
+		return
+	}
+
+	transport := s.Client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+
+	s.Client.Transport = otelhttp.NewTransport(transport)
 }

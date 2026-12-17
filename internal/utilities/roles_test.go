@@ -1,9 +1,12 @@
 package helpers
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
 
+	"github.com/bwmarrin/discordgo"
 	"github.com/vzauartcc/dbot/internal/api/models"
 )
 
@@ -95,6 +98,22 @@ func TestRolesToAdd_NonMember_Guest_Rating1(t *testing.T) {
 
 	got := RolesToAdd(cfg, user)
 	assertContains(t, got, "idGuest", "idObs")
+}
+
+func TestExchangeRolesSyncRoleGate(t *testing.T) {
+	ctx := context.Background()
+	cfg := newConfig()
+	member := &discordgo.Member{User: &discordgo.User{ID: "123"}}
+
+	errs := ExchangeRoles(ctx, nil, member, cfg, nil, "test", true)
+	if len(errs) != 1 || !errors.Is(errs[0], ErrNoSync) {
+		t.Fatalf("requireSyncRole=true errors = %v, want ErrNoSync", errs)
+	}
+
+	errs = ExchangeRoles(ctx, nil, member, cfg, nil, "test", false)
+	if len(errs) != 1 || !errors.Is(errs[0], ErrNoChanges) {
+		t.Fatalf("requireSyncRole=false errors = %v, want ErrNoChanges", errs)
+	}
 }
 
 func TestCalculateRoles_NoChanges(t *testing.T) {

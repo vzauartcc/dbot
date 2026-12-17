@@ -7,14 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/cristalhq/jwt/v5"
 	"github.com/vzauartcc/dbot/internal/api/models"
-	helpers "github.com/vzauartcc/dbot/internal/utilities"
+	"github.com/vzauartcc/dbot/internal/config"
+	"github.com/vzauartcc/dbot/internal/telemetry"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 var (
@@ -23,25 +25,39 @@ var (
 	ErrCallFailed          = errors.New("api call failed")
 	ErrStatusCode          = errors.New("api returned bad status")
 	ErrDecoding            = errors.New("api returned invalid json")
+	ErrInvalidAPIURL       = errors.New("invalid API URL")
 )
 
 type Client struct {
 	httpClient *http.Client
 	baseURL    string
+	apiKey     string
 }
 
-func Init() {
-	baseURL := helpers.GetAPIURL()
+func Init(ctx context.Context, cfg *config.Config) error {
+	parsedURL, err := url.Parse(cfg.APIURL)
+	if err != nil {
+		slog.ErrorContext(ctx, "Invalid API URL", "url", cfg.APIURL, "error", err)
 
-	u, err := url.Parse(baseURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		log.Panicf("Invalid API URL: %v\n", err)
+		return fmt.Errorf("%w %q: %w", ErrInvalidAPIURL, cfg.APIURL, err)
+	}
+
+	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
+		slog.ErrorContext(ctx, "Invalid API URL", "url", cfg.APIURL, "scheme", parsedURL.Scheme)
+
+		return fmt.Errorf("%w %q: scheme must be http or https", ErrInvalidAPIURL, cfg.APIURL)
 	}
 
 	instance = &Client{
-		httpClient: &http.Client{Timeout: 10 * time.Second},
-		baseURL:    baseURL,
+		httpClient: &http.Client{
+			Timeout:   10 * time.Second,
+			Transport: otelhttp.NewTransport(http.DefaultTransport),
+		},
+		baseURL: cfg.APIURL,
+		apiKey:  cfg.APIKey,
 	}
+
+	return nil
 }
 
 func GetClient() *Client {
@@ -49,6 +65,7 @@ func GetClient() *Client {
 }
 
 func generateRequest[T any](
+	ctx context.Context,
 	method string,
 	url string,
 	body io.Reader,
@@ -56,16 +73,19 @@ func generateRequest[T any](
 	var result T
 
 	req, err := http.NewRequestWithContext(
-		context.Background(),
+		ctx,
 		method,
 		instance.baseURL+url,
 		body,
 	)
 	if err != nil {
-		return result, fmt.Errorf("%w: %w", ErrCreateRequestFailed, err)
+		requestErr := fmt.Errorf("%w: %w", ErrCreateRequestFailed, err)
+		telemetry.RecordError(ctx, requestErr, "create request failed")
+
+		return result, requestErr
 	}
 
-	req.Header.Set("Authorization", "Bearer "+generateJWT())
+	req.Header.Set("Authorization", "Bearer "+generateJWT(ctx))
 
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Dbot/1.0")
@@ -73,7 +93,10 @@ func generateRequest[T any](
 
 	resp, err := instance.httpClient.Do(req)
 	if err != nil {
-		return result, fmt.Errorf("%w: %w", ErrCallFailed, err)
+		callErr := fmt.Errorf("%w: %w", ErrCallFailed, err)
+		telemetry.RecordError(ctx, callErr, "api call failed")
+
+		return result, callErr
 	}
 
 	defer func() {
@@ -82,29 +105,38 @@ func generateRequest[T any](
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return result, fmt.Errorf("%w: %d", ErrStatusCode, resp.StatusCode)
+		statusErr := fmt.Errorf("%w: %d", ErrStatusCode, resp.StatusCode)
+		telemetry.RecordError(ctx, statusErr, "api status")
+
+		return result, statusErr
 	}
 
 	err = json.NewDecoder(resp.Body).Decode(&result)
 	if err != nil {
-		return result, fmt.Errorf("%w: %w", ErrDecoding, err)
+		decodeErr := fmt.Errorf("%w: %w", ErrDecoding, err)
+		telemetry.RecordError(ctx, decodeErr, "decode response failed")
+
+		return result, decodeErr
 	}
 
 	return result, nil
 }
 
-func generateJWT() string {
-	key := []byte(helpers.GetAPIKey())
+func generateJWT(ctx context.Context) string {
+	key := []byte(instance.apiKey)
 
 	signer, err := jwt.NewSignerHS(jwt.HS256, key)
 	if err != nil {
-		log.Printf("Error generate JWT: %v\n", err)
+		slog.ErrorContext(ctx, "Error generating JWT", "error", err)
+		telemetry.RecordError(ctx, err, "generate jwt failed")
 
 		return ""
 	}
 
+	now := time.Now()
 	claims := &jwt.RegisteredClaims{
-		ExpiresAt: jwt.NewNumericDate(time.Now().Add(30 * time.Second)),
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(30 * time.Second)),
 		Subject:   "dbot",
 	}
 
@@ -112,7 +144,8 @@ func generateJWT() string {
 
 	token, err := builder.Build(claims)
 	if err != nil {
-		log.Printf("Error signing JWT: %v\n", err)
+		slog.ErrorContext(ctx, "Error signing JWT", "error", err)
+		telemetry.RecordError(ctx, err, "sign jwt failed")
 
 		return ""
 	}
@@ -120,35 +153,35 @@ func generateJWT() string {
 	return token.String()
 }
 
-func (c *Client) GetUsers() ([]models.User, error) {
-	return generateRequest[[]models.User]("GET", "/discord/bot/users", nil)
+func (c *Client) GetUsers(ctx context.Context) ([]models.User, error) {
+	return generateRequest[[]models.User](ctx, "GET", "/discord/bot/users", nil)
 }
 
-func (c *Client) GetUserByID(id string) (models.User, error) {
-	return generateRequest[models.User]("GET", "/discord/bot/user/"+id, nil)
+func (c *Client) GetUserByID(ctx context.Context, id string) (models.User, error) {
+	return generateRequest[models.User](ctx, "GET", "/discord/bot/user/"+id, nil)
 }
 
-func (c *Client) GetIronMic() (models.IronMicResponse, error) {
-	return generateRequest[models.IronMicResponse]("GET", "/discord/bot/ironmic", nil)
+func (c *Client) GetIronMic(ctx context.Context) (models.IronMicResponse, error) {
+	return generateRequest[models.IronMicResponse](ctx, "GET", "/discord/bot/ironmic", nil)
 }
 
-func (c *Client) GetOnlineATC() (models.OnlineData, error) {
-	return generateRequest[models.OnlineData]("GET", "/online", nil)
+func (c *Client) GetOnlineATC(ctx context.Context) (models.OnlineData, error) {
+	return generateRequest[models.OnlineData](ctx, "GET", "/online", nil)
 }
 
-func (c *Client) GetStaff() (models.Staff, error) {
-	return generateRequest[models.Staff]("GET", "/controller/staff", nil)
+func (c *Client) GetStaff(ctx context.Context) (models.Staff, error) {
+	return generateRequest[models.Staff](ctx, "GET", "/controller/staff", nil)
 }
 
-func (c *Client) GetConfig(guildID string) (models.Config, error) {
-	return generateRequest[models.Config]("GET", "/discord/bot/config/"+guildID, nil)
+func (c *Client) GetConfig(ctx context.Context, guildID string) (models.Config, error) {
+	return generateRequest[models.Config](ctx, "GET", "/discord/bot/config/"+guildID, nil)
 }
 
-func (c *Client) GetConfigs() ([]models.Config, error) {
-	return generateRequest[[]models.Config]("GET", "/discord/bot/configs", nil)
+func (c *Client) GetConfigs(ctx context.Context) ([]models.Config, error) {
+	return generateRequest[[]models.Config](ctx, "GET", "/discord/bot/configs", nil)
 }
 
-func (c *Client) UpdateConfig(guildID string, config *models.Config) (*models.Config, error) {
+func (c *Client) UpdateConfig(ctx context.Context, guildID string, config *models.Config) (*models.Config, error) {
 	buf := new(bytes.Buffer)
 
 	err := json.NewEncoder(buf).Encode(&models.ConfigUpdate{
@@ -159,5 +192,5 @@ func (c *Client) UpdateConfig(guildID string, config *models.Config) (*models.Co
 		return config, err
 	}
 
-	return generateRequest[*models.Config]("PATCH", "/discord/bot/config/"+guildID, buf)
+	return generateRequest[*models.Config](ctx, "PATCH", "/discord/bot/config/"+guildID, buf)
 }

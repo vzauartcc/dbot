@@ -13,4 +13,8 @@ func RegisterHandlers(s *discordgo.Session) {
 	s.AddHandler(func(s *discordgo.Session, message *discordgo.MessageCreate) {
 		handlers.HandleMessage(s, message)
 	})
+
+	s.AddHandler(func(s *discordgo.Session, event *discordgo.GuildMemberAdd) {
+		handlers.HandleGuildMemberAdd(s, event)
+	})
 }

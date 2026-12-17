@@ -1,48 +1,91 @@
 package handlers
 
 import (
-	"log"
+	"context"
+	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/vzauartcc/dbot/internal/api/models"
 	"github.com/vzauartcc/dbot/internal/cache"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
-var reminderMessages map[string]string
+var reminderMessages sync.Map
 
 func HandleMessage(s *discordgo.Session, message *discordgo.MessageCreate) {
+	if message.Author == nil {
+		return
+	}
+
+	isATCSCCChannel := message.ChannelID == "544667260980297737" || message.ChannelID == "756596099103457301"
+	isSelf := s.State != nil && s.State.User != nil && message.Author.ID == s.State.User.ID
+
+	// ATCSCC channels intentionally ingest bot messages; filter other bot
+	// traffic before tracing.
+	if (isSelf || message.Author.Bot) && !isATCSCCChannel {
+		return
+	}
+
+	tracer := telemetry.Tracer()
+
+	referencedMsgID := ""
+	if message.ReferencedMessage != nil {
+		referencedMsgID = message.ReferencedMessage.ID
+	}
+
+	ctx, span := tracer.Start(context.Background(), "message.handle",
+		trace.WithAttributes(
+			attribute.String("message.id", message.ID),
+			attribute.String("guild.id", message.GuildID),
+			attribute.String("message.channel_id", message.ChannelID),
+			attribute.String("message.author_id", message.Author.ID),
+			attribute.String("message.author_username", message.Author.Username),
+			attribute.Bool("message.is_bot", message.Author.Bot),
+			attribute.Int("message.type", int(message.Type)),
+			attribute.Int("message.content_length", len(message.Content)),
+			attribute.Bool("message.has_embeds", len(message.Embeds) > 0),
+			attribute.Bool("message.has_attachments", len(message.Attachments) > 0),
+			attribute.String("message.referenced_message_id", referencedMsgID),
+		),
+	)
+	defer span.End()
+
+	if isATCSCCChannel {
+		handleAtcsccChannels(ctx, s, message)
+
+		return
+	}
+
 	cfg, ok := models.GetConfig(message.GuildID)
 	if !ok {
 		return
 	}
 
-	if message.ChannelID == "544667260980297737" || message.ChannelID == "756596099103457301" {
-		handleAtcsccChannels(s, message)
-
-		return
-	}
-
-	if message.Author.ID == s.State.User.ID || message.Author.Bot {
-		return
-	}
-
 	if _, ok := cfg.GetRepostChannels()[message.ChannelID]; ok {
-		handleRepostChannel(s, message, cfg.GetRepostChannels()[message.ChannelID])
+		handleRepostChannel(ctx, s, message, cfg.GetRepostChannels()[message.ChannelID])
 
 		return
 	}
 
 	if _, ok := cfg.GetReminderChannels()[message.ChannelID]; ok {
-		handleReminderChannel(s, message, cfg.GetReminderChannels()[message.ChannelID])
+		handleReminderChannel(ctx, s, message, cfg.GetReminderChannels()[message.ChannelID])
 
 		return
 	}
 }
 
-func handleRepostChannel(s *discordgo.Session, message *discordgo.MessageCreate, title string) {
+func handleRepostChannel(
+	ctx context.Context,
+	s *discordgo.Session,
+	message *discordgo.MessageCreate,
+	title string,
+) {
 	if strings.TrimSpace(message.Content) == "" {
 		return
 	}
@@ -72,50 +115,51 @@ func handleRepostChannel(s *discordgo.Session, message *discordgo.MessageCreate,
 		Embeds: []*discordgo.MessageEmbed{embed},
 	})
 	if err != nil {
-		log.Printf("Failed to post embed in repost channel %s: %v\n", message.ChannelID, err)
+		slog.ErrorContext(ctx, "Failed to post embed in repost channel",
+			"channel_id", message.ChannelID,
+			"error", err,
+		)
 
 		return
 	}
 
 	err = helpers.ChannelMessageDelete(s, message.ChannelID, message.ID)
 	if err != nil {
-		log.Printf(
-			"Error deleting message %s in report channel %s: %v\n",
-			message.ID,
-			message.ChannelID,
-			err,
+		slog.ErrorContext(ctx, "Error deleting message in report channel",
+			"message_id", message.ID,
+			"channel_id", message.ChannelID,
+			"error", err,
 		)
 	}
 }
 
-func handleReminderChannel(s *discordgo.Session, message *discordgo.MessageCreate, content string) {
-	if reminderMessages == nil {
-		reminderMessages = make(map[string]string)
-	}
-
-	msgID, err := cache.GetReminderMessage(message.ChannelID)
+func handleReminderChannel(ctx context.Context, s *discordgo.Session, message *discordgo.MessageCreate, content string) {
+	msgID, err := cache.GetReminderMessage(ctx, message.ChannelID)
 	if err != nil {
-		log.Printf("Error getting reminder message from redis for %s: %v\n", message.ChannelID, err)
+		slog.ErrorContext(ctx, "Error getting reminder message from redis",
+			"channel_id", message.ChannelID,
+			"error", err,
+		)
 
-		if reminderMessages[message.ChannelID] == "" {
-			log.Printf("No existing reminder message in %s, creating\n", message.ChannelID)
-			sendMessage(s, message.ChannelID, content)
+		storedMsgID, ok := reminderMessages.Load(message.ChannelID)
+		if !ok || storedMsgID == "" {
+			slog.InfoContext(ctx, "No existing reminder message, creating", "channel_id", message.ChannelID)
+			sendMessage(ctx, s, message.ChannelID, content)
 
 			return
 		}
 
-		msgID = reminderMessages[message.ChannelID]
+		msgID, _ = storedMsgID.(string)
 	}
 
 	oldReminderMessage, err := helpers.ChannelMessage(s, message.ChannelID, msgID)
 	if err != nil {
-		log.Printf(
-			"Error getting existing reminder message in %s. Sending a new one. %v\n",
-			message.ChannelID,
-			err,
+		slog.ErrorContext(ctx, "Error getting existing reminder message, sending new one",
+			"channel_id", message.ChannelID,
+			"error", err,
 		)
 
-		sendMessage(s, message.ChannelID, content)
+		sendMessage(ctx, s, message.ChannelID, content)
 
 		return
 	}
@@ -123,32 +167,40 @@ func handleReminderChannel(s *discordgo.Session, message *discordgo.MessageCreat
 	if time.Since(oldReminderMessage.Timestamp) >= 90*time.Second {
 		err = helpers.ChannelMessageDelete(s, oldReminderMessage.ChannelID, oldReminderMessage.ID)
 		if err != nil {
-			log.Printf("Error deleting old reminder message in %s: %v\n", message.ChannelID, err)
+			slog.ErrorContext(ctx, "Error deleting old reminder message",
+				"channel_id", message.ChannelID,
+				"error", err,
+			)
 		}
 
-		sendMessage(s, message.ChannelID, content)
+		sendMessage(ctx, s, message.ChannelID, content)
 	} else {
-		log.Printf(
-			"Reminder message in %s is less than 90 seconds old: %v\n",
-			message.ChannelID,
-			time.Since(oldReminderMessage.Timestamp),
+		slog.InfoContext(ctx, "Reminder message is less than 90 seconds old",
+			"channel_id", message.ChannelID,
+			"age", time.Since(oldReminderMessage.Timestamp),
 		)
 	}
 }
 
-func sendMessage(s *discordgo.Session, channelID, content string) {
+func sendMessage(ctx context.Context, s *discordgo.Session, channelID, content string) {
 	msg, err := helpers.ChannelMessageSend(s, channelID, content)
 	if err != nil {
-		log.Printf("Error sending reminder message in %s: %v\n", channelID, err)
+		slog.ErrorContext(ctx, "Error sending reminder message",
+			"channel_id", channelID,
+			"error", err,
+		)
 
 		return
 	}
 
-	reminderMessages[msg.ChannelID] = msg.ID
+	reminderMessages.Store(msg.ChannelID, msg.ID)
 
-	err = cache.SetReminderMessage(channelID, msg.ID)
+	err = cache.SetReminderMessage(ctx, channelID, msg.ID)
 	if err != nil {
-		log.Printf("Error setting reminder message in redis for %s: %v\n", channelID, err)
+		slog.ErrorContext(ctx, "Error setting reminder message in redis",
+			"channel_id", channelID,
+			"error", err,
+		)
 	}
 }
 
@@ -224,8 +276,8 @@ var atcsccFacilities = map[string]struct{}{
 	"KVOK": {},
 }
 
-func handleAtcsccChannels(s *discordgo.Session, message *discordgo.MessageCreate) {
-	log.Println("processing ATCSCC message", message.ID)
+func handleAtcsccChannels(ctx context.Context, s *discordgo.Session, message *discordgo.MessageCreate) {
+	slog.InfoContext(ctx, "processing ATCSCC message", "message_id", message.ID)
 
 	parts := strings.FieldsFunc(message.Content, func(r rune) bool {
 		return r == ' ' || r == ':' || r == '/'
@@ -233,12 +285,12 @@ func handleAtcsccChannels(s *discordgo.Session, message *discordgo.MessageCreate
 
 	for _, word := range parts {
 		if _, ok := atcsccFacilities[word]; ok {
-			log.Println("matched token", word)
+			slog.InfoContext(ctx, "matched token", "word", word)
 
 			// For testing, use my test channel
 			_, err := helpers.ChannelMessageSend(s, "1423816312299196426", message.Content)
 			if err != nil {
-				log.Printf("Error reposting ATCSCC message: %v\n", err)
+				slog.ErrorContext(ctx, "Error reposting ATCSCC message", "error", err)
 			}
 
 			return

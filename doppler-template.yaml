@@ -24,22 +24,32 @@ projects:
     # Define secrets for each environment
     secrets:
       dev:
+        BOT_TOKEN: ''
         DISCORD_SERVER_ID: ''
-        DISCORD_TOKEN: ''
         ZAU_API_KEY: ''
         ZAU_API_URL: ''
         REDIS_URI: ''
+        OTEL_SDK_DISABLED: 'true'
 
       stg:
+        BOT_TOKEN: ''
         DISCORD_SERVER_ID: ''
-        DISCORD_TOKEN: ''
         ZAU_API_KEY: ''
         ZAU_API_URL: ''
         REDIS_URI: ''
+        OTEL_SDK_DISABLED: 'true'
 
       prd:
+        BOT_TOKEN: ''
         DISCORD_SERVER_ID: ''
-        DISCORD_TOKEN: ''
         ZAU_API_KEY: ''
         ZAU_API_URL: ''
         REDIS_URI: ''
+        OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf'
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ''
+        OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ''
+        OTEL_EXPORTER_OTLP_HEADERS: ''
+        OTEL_SERVICE_NAME: 'zau-dbot'
+        OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment=production'
+        OTEL_TRACES_SAMPLER: 'parentbased_always_on'
+        OTEL_SDK_DISABLED: 'false'

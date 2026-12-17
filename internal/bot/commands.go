@@ -1,52 +1,86 @@
 package bot
 
 import (
-	"log"
+	"context"
+	"log/slog"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/vzauartcc/dbot/internal/commands"
+	"github.com/vzauartcc/dbot/internal/config"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
+	"go.opentelemetry.io/otel/attribute"
 )
 
-func RegisterCommands(s *discordgo.Session) {
-	guildID := helpers.GetMainDiscordServerID()
+func RegisterCommands(ctx context.Context, s *discordgo.Session, cfg *config.Config) {
+	ctx, span := telemetry.Tracer().Start(ctx, "bot.register_commands")
+	defer span.End()
+
+	guildID := cfg.DiscordServerID
 	if strings.TrimSpace(guildID) == "" {
-		log.Println("Skipping command registration due to missing DISCORD_SERVER_ID")
+		slog.InfoContext(ctx, "Skipping command registration due to missing DISCORD_SERVER_ID")
 
 		return
 	}
 
-	log.Println("Registering commands...")
+	span.SetAttributes(attribute.String("guild.id", guildID))
+	slog.InfoContext(ctx, "Registering commands...", "guild_id", guildID)
 
 	for _, cmd := range commands.AllCommands {
 		_, err := helpers.ApplicationCommandCreate(s, guildID, cmd)
 		if err != nil {
-			log.Printf("Error registering command /%s: %v\n", cmd.Name, err)
+			slog.ErrorContext(ctx, "Error registering command", "command", cmd.Name, "error", err)
+			telemetry.RecordError(ctx, err, "register command failed")
+
+			continue
 		}
 
-		log.Printf("Registered /%s\n", cmd.Name)
+		slog.InfoContext(ctx, "Registered command", "command", cmd.Name)
 	}
 }
 
-func UnregisterCommands(s *discordgo.Session) error {
+func UnregisterCommands(ctx context.Context, s *discordgo.Session) error {
+	ctx, span := telemetry.Tracer().Start(ctx, "bot.unregister_commands")
+	defer span.End()
+
 	commands, err := helpers.ApplicationCommands(s, "")
 	if err != nil {
+		telemetry.RecordError(ctx, err, "list global commands failed")
+
 		return err
 	}
 
 	for _, v := range commands {
-		_ = helpers.ApplicationCommandDelete(s, "", v.ID)
+		err := helpers.ApplicationCommandDelete(s, "", v.ID)
+		if err != nil {
+			slog.ErrorContext(ctx, "Error deleting global application command",
+				"command_id", v.ID,
+				"error", err,
+			)
+		}
 	}
 
 	for _, guild := range s.State.Guilds {
 		cmds, err := helpers.ApplicationCommands(s, guild.ID)
 		if err != nil {
+			slog.ErrorContext(ctx, "Error listing guild application commands",
+				"guild_id", guild.ID,
+				"error", err,
+			)
+
 			continue
 		}
 
 		for _, v := range cmds {
-			_ = helpers.ApplicationCommandDelete(s, guild.ID, v.ID)
+			err := helpers.ApplicationCommandDelete(s, guild.ID, v.ID)
+			if err != nil {
+				slog.ErrorContext(ctx, "Error deleting guild application command",
+					"guild_id", guild.ID,
+					"command_id", v.ID,
+					"error", err,
+				)
+			}
 		}
 	}
 

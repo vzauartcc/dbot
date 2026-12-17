@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -14,7 +14,11 @@ import (
 	"github.com/redis/go-redis/v9/maintnotifications"
 	zauapi "github.com/vzauartcc/dbot/internal/api"
 	"github.com/vzauartcc/dbot/internal/api/models"
+	"github.com/vzauartcc/dbot/internal/config"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type UserData struct {
@@ -33,8 +37,8 @@ type Instance struct {
 	ctx    context.Context
 }
 
-func ConnectRedis(ctx context.Context) error {
-	redisURL := helpers.GetRedisURI()
+func ConnectRedis(ctx context.Context, cfg *config.Config) error {
+	redisURL := cfg.RedisURI
 	if strings.TrimSpace(redisURL) == "" {
 		return ErrNotConnected
 	}
@@ -73,14 +77,14 @@ func IsSessionReady() bool {
 	return sessionReady.Load()
 }
 
-func GetReminderMessage(channelID string) (string, error) {
+func GetReminderMessage(ctx context.Context, channelID string) (string, error) {
 	if instance == nil || instance.client == nil {
 		return "", ErrNotConnected
 	}
 
 	key := "dbot:reminder:" + channelID
 
-	result, err := instance.client.Get(instance.ctx, key).Result()
+	result, err := instance.client.Get(ctx, key).Result()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
 			return "", nil
@@ -92,14 +96,14 @@ func GetReminderMessage(channelID string) (string, error) {
 	return result, nil
 }
 
-func SetReminderMessage(channelID string, messageID string) error {
+func SetReminderMessage(ctx context.Context, channelID string, messageID string) error {
 	if instance == nil || instance.client == nil {
 		return ErrNotConnected
 	}
 
 	key := "dbot:reminder:" + channelID
 
-	err := instance.client.Set(instance.ctx, key, messageID, 0).Err()
+	err := instance.client.Set(ctx, key, messageID, 0).Err()
 	if err != nil {
 		return err
 	}
@@ -107,102 +111,146 @@ func SetReminderMessage(channelID string, messageID string) error {
 	return nil
 }
 
-func StartRedisQueue(s *discordgo.Session) {
-	if strings.TrimSpace(helpers.GetMainDiscordServerID()) == "" {
-		log.Println("Redis queue skipped due to no DISCORD_SERVER_ID")
+func StartRedisQueue(s *discordgo.Session, cfg *config.Config) {
+	ctx := context.Background()
+	if instance != nil && instance.ctx != nil {
+		ctx = instance.ctx
+	}
+
+	if strings.TrimSpace(cfg.DiscordServerID) == "" {
+		slog.InfoContext(ctx, "Redis queue skipped due to no DISCORD_SERVER_ID")
 
 		return
 	}
 
-	log.Println("Listening for Discord link events...")
+	slog.InfoContext(ctx, "Listening for Discord link events...")
+
+	guildID := cfg.DiscordServerID
 
 	for {
 		if instance == nil || instance.client == nil {
-			log.Println("Redis queue aborted due to no Redis connection")
+			slog.InfoContext(ctx, "Redis queue aborted due to no Redis connection")
 
 			return
 		}
 
 		if !sessionReady.Load() {
-			log.Println("Session not ready, waiting for reconnect...")
-			time.Sleep(5 * time.Second)
+			slog.InfoContext(ctx, "Session not ready, waiting for reconnect...")
+
+			select {
+			case <-time.After(5 * time.Second):
+			case <-ctx.Done():
+				return
+			}
 
 			continue
 		}
 
-		result, err := instance.client.BRPop(instance.ctx, 0, "dbot:new_discord_user", "dbot:remove_discord_user", "dbot:update_user", "dbot:config_update", "dbot:student_assignment").
+		result, err := instance.client.BRPop(ctx, 0, "dbot:new_discord_user", "dbot:remove_discord_user", "dbot:update_user", "dbot:config_update", "dbot:student_assignment").
 			Result()
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				log.Println("Redis queue stopped, context closed")
+				slog.InfoContext(ctx, "Redis queue stopped, context closed")
 
 				return
 			}
 
-			log.Printf("Error during Redis queue: %v\n", err)
+			slog.ErrorContext(ctx, "Error during Redis queue", "error", err)
 
 			continue
 		}
 
-		queueName := result[0]
-
-		if queueName == "dbot:config_update" {
-			handleConfigUpdate()
-
-			continue
-		}
-
-		cfg, ok := models.GetConfig(helpers.GetMainDiscordServerID())
-		if !ok {
-			log.Printf("Skipping %s due to missing config.\n", queueName)
-
-			continue
-		}
-
-		switch queueName {
-		case "dbot:student_assignment":
-			handleStudentAssignment(s, result[1], cfg)
-		case "dbot:update_user":
-			handleUserUpdate(s, result[1], cfg)
-		case "dbot:new_discord_user":
-			handleUserAdd(s, result[1], cfg)
-		case "dbot:remove_discord_user":
-			handleUserRemove(s, result[1], cfg)
-		default:
-			log.Printf("Unknown queue event: %s\n", queueName)
-		}
+		handleQueueMessage(ctx, s, result[0], result[1], guildID)
 	}
 }
 
-func handleConfigUpdate() {
-	log.Println("Received config update event, reloading...")
+func handleQueueMessage(ctx context.Context, s *discordgo.Session, queueName, data, guildID string) {
+	ctx, span := telemetry.Tracer().Start(ctx, "redis.queue."+queueName,
+		trace.WithAttributes(queueSpanAttributes(queueName, data)...),
+	)
+	defer span.End()
 
-	cfgs, err := zauapi.GetClient().GetConfigs()
+	if queueName == "dbot:config_update" {
+		handleConfigUpdate(ctx)
+
+		return
+	}
+
+	cfg, ok := models.GetConfig(guildID)
+	if !ok {
+		slog.InfoContext(ctx, "Skipping due to missing config", "queue", queueName)
+
+		return
+	}
+
+	switch queueName {
+	case "dbot:student_assignment":
+		handleStudentAssignment(ctx, s, data, cfg)
+	case "dbot:update_user":
+		handleUserUpdate(ctx, s, guildID, data, cfg)
+	case "dbot:new_discord_user":
+		handleUserAdd(ctx, s, guildID, data, cfg)
+	case "dbot:remove_discord_user":
+		handleUserRemove(ctx, s, guildID, data, cfg)
+	default:
+		slog.WarnContext(ctx, "Unknown queue event", "queue", queueName)
+	}
+}
+
+func queueSpanAttributes(queueName string, payload string) []attribute.KeyValue {
+	return []attribute.KeyValue{
+		attribute.String("queue.name", queueName),
+		attribute.Int("queue.payload_bytes", len(payload)),
+	}
+}
+
+func handleConfigUpdate(ctx context.Context) {
+	slog.InfoContext(ctx, "Received config update event, reloading...")
+
+	cfgs, err := zauapi.GetClient().GetConfigs(ctx)
 	if err != nil {
-		log.Printf("Error getting bot configurations: %v\n", err)
+		slog.ErrorContext(ctx, "Error getting bot configurations", "error", err)
+		telemetry.RecordError(ctx, err, "get bot configs failed")
 
 		return
 	}
 
 	for _, cfg := range cfgs {
-		log.Println("Caching config for guild", cfg.GuildID)
+		slog.InfoContext(ctx, "Caching config for guild", "guild_id", cfg.GuildID)
 
 		models.CacheConfig(cfg)
 	}
 }
 
-func handleStudentAssignment(s *discordgo.Session, data string, cfg *models.Config) {
+func handleStudentAssignment(
+	ctx context.Context,
+	s *discordgo.Session,
+	data string,
+	cfg *models.Config,
+) {
 	var assignment models.StudentAssignment
 
 	err := json.Unmarshal([]byte(data), &assignment)
 	if err != nil {
-		log.Printf("Error unmarshaling JSON data for student_assignment queue: %v\n", err)
+		slog.ErrorContext(
+			ctx,
+			"Error unmarshaling JSON data for student_assignment queue",
+			"error",
+			err,
+		)
+		telemetry.RecordError(ctx, err, "unmarshal student assignment failed")
 
 		return
 	}
 
+	trace.SpanFromContext(ctx).SetAttributes(
+		attribute.String("student_id", assignment.StudentID),
+		attribute.Int("instructor_cid", assignment.InstructorCID),
+	)
+
 	if assignment.StudentID != "" && assignment.InstructorCID != 0 {
 		helpers.ProcessStudentAssignment(
+			ctx,
 			s,
 			*cfg,
 			assignment.StudentID,
@@ -212,51 +260,67 @@ func handleStudentAssignment(s *discordgo.Session, data string, cfg *models.Conf
 	}
 }
 
-func handleUserUpdate(s *discordgo.Session, data string, cfg *models.Config) {
+func handleUserUpdate(
+	ctx context.Context,
+	s *discordgo.Session,
+	guildID, data string,
+	cfg *models.Config,
+) {
 	var user models.User
 
 	err := json.Unmarshal([]byte(data), &user)
 	if err != nil {
-		log.Printf("Error unmarshaling JSON data for queue: %v\n", err)
+		slog.ErrorContext(ctx, "Error unmarshaling JSON data for queue", "error", err)
+		telemetry.RecordError(ctx, err, "unmarshal user update failed")
 
 		return
 	}
+
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("discord_id", user.DiscordID))
 
 	if strings.TrimSpace(user.DiscordID) == "" {
 		return
 	}
 
-	log.Printf(
-		"Processing user update for %s %s (%s)\n",
-		user.FirstName,
-		user.LastName,
-		user.DiscordID,
+	slog.InfoContext(ctx, "Processing user update",
+		"first_name", user.FirstName,
+		"last_name", user.LastName,
+		"discord_id", user.DiscordID,
 	)
 
-	member, err := helpers.GuildMember(s, helpers.GetMainDiscordServerID(), user.DiscordID)
+	member, err := helpers.GuildMember(s, guildID, user.DiscordID)
 	if err != nil {
-		log.Printf(
-			"[Redis Role Sync] Error getting member for %s: %v\n",
-			user.DiscordID,
-			err,
+		slog.ErrorContext(ctx, "[Redis Role Sync] Error getting member",
+			"discord_id", user.DiscordID,
+			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "get guild member failed")
 
 		return
 	}
 
 	rolesToGive := helpers.RolesToAdd(cfg, user)
 
-	errs := helpers.ExchangeRoles(s, member, cfg, rolesToGive, "Redis Role Sync")
+	errs := helpers.ExchangeRoles(ctx, s, member, cfg, rolesToGive, "Redis Role Sync", true)
 	if len(errs) != 0 {
-		log.Printf("Error processing Redis Role Sync for %s: %v\n", user.DiscordID, errs)
+		slog.ErrorContext(ctx, "Error processing Redis Role Sync",
+			"discord_id", user.DiscordID,
+			"errors", errs,
+		)
+		telemetry.RecordError(ctx, errors.Join(errs...), "role sync failed")
 	}
 }
 
-func handleUserAdd(s *discordgo.Session, data string, cfg *models.Config) {
+func handleUserAdd(
+	ctx context.Context,
+	s *discordgo.Session,
+	guildID, data string,
+	cfg *models.Config,
+) {
 	syncRole := findSyncRole(cfg)
 
 	if syncRole == "" {
-		log.Println("No sync role found in configuration")
+		slog.InfoContext(ctx, "No sync role found in configuration")
 
 		return
 	}
@@ -265,32 +329,34 @@ func handleUserAdd(s *discordgo.Session, data string, cfg *models.Config) {
 
 	err := json.Unmarshal([]byte(data), &user)
 	if err != nil {
-		log.Printf("Error unmarshaling JSON data for queue: %v\n", err)
+		slog.ErrorContext(ctx, "Error unmarshaling JSON data for queue", "error", err)
+		telemetry.RecordError(ctx, err, "unmarshal new user failed")
 
 		return
 	}
+
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("discord_id", user.ID))
 
 	if strings.TrimSpace(user.ID) == "" {
-		log.Println("Skipping new_discord_user due to no Discord ID")
+		slog.InfoContext(ctx, "Skipping new_discord_user due to no Discord ID")
 
 		return
 	}
 
-	member, err := helpers.GuildMember(s, helpers.GetMainDiscordServerID(), user.ID)
+	member, err := helpers.GuildMember(s, guildID, user.ID)
 
 	// User is already a member.
 	if err == nil {
-		log.Printf(
-			"Skipping auto-join for %q: Already in guild.\n",
-			strings.ReplaceAll(helpers.GetMemberName(member), "\n", ""),
+		slog.InfoContext(ctx, "Skipping auto-join: already in guild",
+			"member", strings.ReplaceAll(helpers.GetMemberName(member), "\n", ""),
 		)
 
 		err = helpers.GuildMemberRoleAdd(s, cfg.GuildID, user.ID, syncRole, nil)
 		if err != nil {
-			log.Printf(
-				"Error adding sync role during link event to %s",
-				helpers.GetMemberName(member),
+			slog.ErrorContext(ctx, "Error adding sync role during link event",
+				"member", helpers.GetMemberName(member),
 			)
+			telemetry.RecordError(ctx, err, "add sync role failed")
 		}
 
 		return
@@ -298,7 +364,7 @@ func handleUserAdd(s *discordgo.Session, data string, cfg *models.Config) {
 
 	err = helpers.GuildMemberAdd(
 		s,
-		helpers.GetMainDiscordServerID(),
+		guildID,
 		user.ID,
 		&discordgo.GuildMemberAddParams{
 			AccessToken: user.Token,
@@ -309,34 +375,46 @@ func handleUserAdd(s *discordgo.Session, data string, cfg *models.Config) {
 		},
 	)
 	if err != nil {
-		log.Printf("Error auto-joining %s to guild: %v\n", user.ID, err)
+		slog.ErrorContext(ctx, "Error auto-joining to guild",
+			"user_id", user.ID,
+			"error", err,
+		)
+		telemetry.RecordError(ctx, err, "auto-join failed")
 
 		return
 	}
 
-	log.Printf("Joined %s to the guild!\n", user.ID)
+	slog.InfoContext(ctx, "Joined user to the guild", "user_id", user.ID)
 }
 
-func handleUserRemove(s *discordgo.Session, data string, cfg *models.Config) {
+func handleUserRemove(
+	ctx context.Context,
+	s *discordgo.Session,
+	guildID, data string,
+	cfg *models.Config,
+) {
 	var user UserData
 
 	err := json.Unmarshal([]byte(data), &user)
 	if err != nil {
-		log.Printf("Error unmarshaling JSON data for queue: %v\n", err)
+		slog.ErrorContext(ctx, "Error unmarshaling JSON data for queue", "error", err)
+		telemetry.RecordError(ctx, err, "unmarshal removed user failed")
 
 		return
 	}
+
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("discord_id", user.ID))
 
 	if strings.TrimSpace(user.ID) == "" {
-		log.Println("Skipping remove_discord_user due to no Discord ID")
+		slog.InfoContext(ctx, "Skipping remove_discord_user due to no Discord ID")
 
 		return
 	}
 
-	member, err := helpers.GuildMember(s, helpers.GetMainDiscordServerID(), user.ID)
+	member, err := helpers.GuildMember(s, guildID, user.ID)
 	if err != nil {
 		// User is not in guild.
-		log.Printf("Skipping remove 'sync' role for %s: Not in guild.", user.ID)
+		slog.InfoContext(ctx, "Skipping remove 'sync' role: Not in guild", "user_id", user.ID)
 
 		return
 	}
@@ -346,15 +424,16 @@ func handleUserRemove(s *discordgo.Session, data string, cfg *models.Config) {
 	if syncRole != "" {
 		err = helpers.GuildMemberRoleRemove(
 			s,
-			helpers.GetMainDiscordServerID(),
+			guildID,
 			user.ID,
 			syncRole,
 		)
 		if err != nil {
-			log.Printf(
-				"Error removing 'sync' role from %s: %v\n",
-				strings.ReplaceAll(helpers.GetMemberName(member), "\n", ""), err,
+			slog.ErrorContext(ctx, "Error removing 'sync' role",
+				"member", strings.ReplaceAll(helpers.GetMemberName(member), "\n", ""),
+				"error", err,
 			)
+			telemetry.RecordError(ctx, err, "remove sync role failed")
 		}
 	}
 }

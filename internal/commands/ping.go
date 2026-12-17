@@ -1,10 +1,12 @@
 package commands
 
 import (
+	"context"
 	"fmt"
-	"log"
+	"log/slog"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -13,8 +15,8 @@ var Ping = &discordgo.ApplicationCommand{
 	Description: "Check bot latency",
 }
 
-func PingHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if !helpers.SendThinking(s, i, "ping", true) {
+func PingHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
+	if !helpers.SendThinking(ctx, s, i, "ping", true) {
 		return
 	}
 
@@ -25,10 +27,10 @@ func PingHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		Flags:   discordgo.MessageFlagsEphemeral,
 	})
 	if err != nil {
-		log.Printf(
-			"Error sending success response for /ping for %s: %v\n",
-			helpers.GetMemberName(i.Member),
-			err,
+		slog.ErrorContext(ctx, "Error sending success response for /ping",
+			"member", helpers.GetMemberName(i.Member),
+			"error", err,
 		)
+		telemetry.RecordError(ctx, err, "send ping response failed")
 	}
 }

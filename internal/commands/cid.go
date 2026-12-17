@@ -1,11 +1,13 @@
 package commands
 
 import (
+	"context"
 	"fmt"
-	"log"
+	"log/slog"
 
 	"github.com/bwmarrin/discordgo"
 	zauapi "github.com/vzauartcc/dbot/internal/api"
+	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -23,17 +25,24 @@ var CID = &discordgo.ApplicationCommand{
 	},
 }
 
-func CidHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if !helpers.SendThinking(s, i, "cid", true) {
+func CidHandler(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
+	if !helpers.SendThinking(ctx, s, i, "cid", true) {
 		return
 	}
 
 	userOption := i.ApplicationCommandData().Options[0]
 	targetUser := userOption.UserValue(s)
 
-	user, err := zauapi.GetClient().GetUserByID(targetUser.ID)
+	user, err := zauapi.GetClient().GetUserByID(ctx, targetUser.ID)
 	if err != nil {
+		slog.ErrorContext(ctx, "Error retrieving user for /cid",
+			"user_id", targetUser.ID,
+			"error", err,
+		)
+		telemetry.RecordError(ctx, err, "get user failed")
+
 		sendFollowUpMessage(
+			ctx,
 			s,
 			i.Interaction,
 			"cid",
@@ -53,6 +62,10 @@ func CidHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		Flags: discordgo.MessageFlagsEphemeral,
 	})
 	if err != nil {
-		log.Printf("Error sending success response of /cid for %s: %v\n", i.User.ID, err)
+		slog.ErrorContext(ctx, "Error sending success response of /cid",
+			"user_id", i.User.ID,
+			"error", err,
+		)
+		telemetry.RecordError(ctx, err, "send cid response failed")
 	}
 }

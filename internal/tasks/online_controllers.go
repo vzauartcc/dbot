@@ -1,8 +1,9 @@
 package tasks
 
 import (
+	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -13,16 +14,16 @@ import (
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
-func (m *Manager) UpdateOnlineControllers() {
+func (m *Manager) UpdateOnlineControllers(ctx context.Context) {
 	if !cache.IsSessionReady() {
-		log.Println("[OnlineControllers] Skipping UpdateOnlineControllers: session not ready")
+		slog.InfoContext(ctx, "[OnlineControllers] Skipping UpdateOnlineControllers: session not ready")
 
 		return
 	}
 
-	online, err := zauapi.GetClient().GetOnlineATC()
+	online, err := zauapi.GetClient().GetOnlineATC(ctx)
 	if err != nil {
-		log.Printf("Error getting online data: %v\n", err)
+		slog.ErrorContext(ctx, "Error getting online data", "error", err)
 
 		return
 	}
@@ -63,18 +64,18 @@ func (m *Manager) UpdateOnlineControllers() {
 			Embeds:  &[]*discordgo.MessageEmbed{embed},
 		}
 
-		err := helpers.TryMessageEdit(m.Session, edit, "Online Controllers")
+		err := helpers.TryMessageEdit(ctx, m.Session, edit, "Online Controllers")
 		if err == nil {
 			return
 		}
 
-		log.Println("Could not edit Online Controllers message, sending new message...")
+		slog.InfoContext(ctx, "Could not edit Online Controllers message, sending new message...")
 
 		sentMsg, err := helpers.ChannelMessageSendEmbed(m.Session, cfg.GetOnlineChannel(), embed)
 		if err != nil {
-			log.Printf("Error sending new Online Controllers message: %v\n", err)
+			slog.ErrorContext(ctx, "Error sending new Online Controllers message", "error", err)
 		} else {
-			cfg.SetOnlineMessage(sentMsg.ID, zauapi.GetClient())
+			cfg.SetOnlineMessage(ctx, sentMsg.ID, zauapi.GetClient())
 		}
 	}
 }

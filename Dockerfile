@@ -12,6 +12,9 @@ RUN CGO_ENABLED=0 GOOS=linux GOAMD64=v3 go build -v -ldflags="-s -w" -o dbot ./c
 
 FROM gcr.io/distroless/static-debian13
 
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION}
+
 COPY --from=builder /app/dbot /
 
 ENTRYPOINT ["./dbot"]
