@@ -29,6 +29,8 @@ type Config struct {
 	OTELResourceAttributes EnvMap `env:"OTEL_RESOURCE_ATTRIBUTES" envDefault:""`
 }
 
+const nodeNameEnvKey = "K8S_NODE_NAME"
+
 // EnvMap parses comma-separated key=value pairs from environment variables.
 type EnvMap map[string]string
 
@@ -71,6 +73,8 @@ func ParseConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	cfg.stampNodeName()
 
 	return cfg, nil
 }
@@ -120,4 +124,21 @@ func (c *Config) OTELDeploymentEnvironment() string {
 	}
 
 	return "production"
+}
+
+func (c *Config) stampNodeName() {
+	if _, exists := c.OTELResourceAttributes["k8s.node.name"]; exists {
+		return
+	}
+
+	node := strings.TrimSpace(os.Getenv(nodeNameEnvKey))
+	if node == "" {
+		return
+	}
+
+	if c.OTELResourceAttributes == nil {
+		c.OTELResourceAttributes = EnvMap{}
+	}
+
+	c.OTELResourceAttributes["k8s.node.name"] = node
 }
