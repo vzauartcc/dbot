@@ -13,6 +13,8 @@ import (
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
+var errNoSplitMapsRendered = errors.New("no split map levels rendered")
+
 // splitMapChannelID is the only channel /splitmap may be used in, matching the
 // channel /pirep is restricted to.
 const splitMapChannelID = "756591476569276544"
@@ -105,7 +107,7 @@ func buildSplitMapFiles(ctx context.Context) ([]*discordgo.File, error) {
 	}
 
 	if len(files) == 0 {
-		return nil, errors.New("no split map levels rendered")
+		return nil, errNoSplitMapsRendered
 	}
 
 	return files, nil

@@ -18,7 +18,7 @@ type pen struct {
 }
 
 // strokePolyline draws a connected series of segments.
-func (p pen) polyline(points [][2]float64, weight float64, c color.RGBA) {
+func (p pen) polyline(points [][2]float64, weight float64, stroke color.RGBA) {
 	if len(points) < 2 {
 		return
 	}
@@ -26,42 +26,44 @@ func (p pen) polyline(points [][2]float64, weight float64, c color.RGBA) {
 	half := math.Max(weight/2, 0.5)
 
 	for i := 0; i+1 < len(points); i++ {
-		p.segment(points[i], points[i+1], half, c)
+		p.segment(points[i], points[i+1], half, stroke)
 	}
 
 	// Round off the joints so sharp turns do not show as notches.
 	if weight > 1 {
 		for i := 1; i+1 < len(points); i++ {
-			p.disc(points[i], half, c)
+			p.disc(points[i], half, stroke)
 		}
 	}
 }
 
 // segment draws a single stroke segment between two pixel points.
-func (p pen) segment(a, b [2]float64, half float64, c color.RGBA) {
-	dx := b[0] - a[0]
-	dy := b[1] - a[1]
-	length := math.Hypot(dx, dy)
+func (p pen) segment(from, target [2]float64, half float64, stroke color.RGBA) {
+	deltaX := target[0] - from[0]
+
+	deltaY := target[1] - from[1]
+	length := math.Hypot(deltaX, deltaY)
 
 	if length < 1e-9 {
 		return
 	}
 
-	nx := -dy / length * half
-	ny := dx / length * half
+	normalX := -deltaY / length * half
+
+	normalY := deltaX / length * half
 
 	quad := [8]float32{
-		float32(a[0] + nx), float32(a[1] + ny),
-		float32(b[0] + nx), float32(b[1] + ny),
-		float32(b[0] - nx), float32(b[1] - ny),
-		float32(a[0] - nx), float32(a[1] - ny),
+		float32(from[0] + normalX), float32(from[1] + normalY),
+		float32(target[0] + normalX), float32(target[1] + normalY),
+		float32(target[0] - normalX), float32(target[1] - normalY),
+		float32(from[0] - normalX), float32(from[1] - normalY),
 	}
 
-	p.fillQuad(quad, c)
+	p.fillQuad(quad, stroke)
 }
 
 // disc fills a small circle, used for polyline joints.
-func (p pen) disc(center [2]float64, radius float64, c color.RGBA) {
+func (p pen) disc(center [2]float64, radius float64, stroke color.RGBA) {
 	if radius <= 0 {
 		return
 	}
@@ -73,24 +75,24 @@ func (p pen) disc(center [2]float64, radius float64, c color.RGBA) {
 
 	for i := 0; i <= segments; i++ {
 		angle := 2 * math.Pi * float64(i) / segments
-		x := center[0] + radius*math.Cos(angle)
-		y := center[1] + radius*math.Sin(angle)
+		pixelX := center[0] + radius*math.Cos(angle)
 
+		pixelY := center[1] + radius*math.Sin(angle)
 		if i == 0 {
-			path.MoveTo(float32(x), float32(y))
+			path.MoveTo(float32(pixelX), float32(pixelY))
 
 			continue
 		}
 
-		path.LineTo(float32(x), float32(y))
+		path.LineTo(float32(pixelX), float32(pixelY))
 	}
 
 	path.ClosePath()
-	path.Draw(p.img, bounds, image.NewUniform(c), image.Point{})
+	path.Draw(p.img, bounds, image.NewUniform(stroke), image.Point{})
 }
 
 // fillQuad fills a convex polygon described by interleaved x/y pairs.
-func (p pen) fillQuad(quad [8]float32, c color.RGBA) {
+func (p pen) fillQuad(quad [8]float32, stroke color.RGBA) {
 	bounds := p.img.Bounds()
 	path := vector.NewRasterizer(bounds.Dx(), bounds.Dy())
 
@@ -100,17 +102,19 @@ func (p pen) fillQuad(quad [8]float32, c color.RGBA) {
 	path.LineTo(quad[6], quad[7])
 	path.ClosePath()
 
-	path.Draw(p.img, bounds, image.NewUniform(c), image.Point{})
+	path.Draw(p.img, bounds, image.NewUniform(stroke), image.Point{})
 }
 
 // cross is a tiny plus shaped mark used to stroke a rectangle outline.
-func (p pen) rect(rect image.Rectangle, c color.RGBA) {
+func (p pen) rect(rect image.Rectangle, stroke color.RGBA) {
+	uniform := image.NewUniform(stroke)
+
 	draw.Draw(p.img, image.Rect(rect.Min.X, rect.Min.Y, rect.Max.X, rect.Min.Y+1),
-		image.NewUniform(c), image.Point{}, draw.Over)
+		uniform, image.Point{}, draw.Over)
 	draw.Draw(p.img, image.Rect(rect.Min.X, rect.Max.Y-1, rect.Max.X, rect.Max.Y),
-		image.NewUniform(c), image.Point{}, draw.Over)
+		uniform, image.Point{}, draw.Over)
 	draw.Draw(p.img, image.Rect(rect.Min.X, rect.Min.Y, rect.Min.X+1, rect.Max.Y),
-		image.NewUniform(c), image.Point{}, draw.Over)
+		uniform, image.Point{}, draw.Over)
 	draw.Draw(p.img, image.Rect(rect.Max.X-1, rect.Min.Y, rect.Max.X, rect.Max.Y),
-		image.NewUniform(c), image.Point{}, draw.Over)
+		uniform, image.Point{}, draw.Over)
 }

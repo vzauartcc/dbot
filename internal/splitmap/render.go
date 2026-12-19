@@ -157,24 +157,25 @@ func (c *canvas) fillPolygon(projection Projection, polygon Polygon, fill color.
 	path := vector.NewRasterizer(bounds.Dx(), bounds.Dy())
 
 	rings := 0
+
 	for _, ring := range polygon {
 		if len(ring) < 3 {
 			continue
 		}
 
 		for i, point := range ring {
-			x, y := projection.Pixel(point)
-
+			pixelX, pixelY := projection.Pixel(point)
 			if i == 0 {
-				path.MoveTo(float32(x), float32(y))
+				path.MoveTo(float32(pixelX), float32(pixelY))
 
 				continue
 			}
 
-			path.LineTo(float32(x), float32(y))
+			path.LineTo(float32(pixelX), float32(pixelY))
 		}
 
 		path.ClosePath()
+
 		rings++
 	}
 
@@ -237,19 +238,20 @@ func (c *canvas) dashed(pixels [][2]float64, weight float64, stroke color.RGBA) 
 		start := pixels[i]
 		end := pixels[i+1]
 
-		dx := end[0] - start[0]
-		dy := end[1] - start[1]
-		length := math.Hypot(dx, dy)
+		deltaX := end[0] - start[0]
+
+		deltaY := end[1] - start[1]
+		length := math.Hypot(deltaX, deltaY)
 
 		if length == 0 {
 			continue
 		}
 
-		ux, uy := dx/length, dy/length
+		unitX, unitY := deltaX/length, deltaY/length
 
 		for length > 0 {
 			step := math.Min(length, remaining)
-			next := [2]float64{start[0] + ux*step, start[1] + uy*step}
+			next := [2]float64{start[0] + unitX*step, start[1] + unitY*step}
 
 			if drawing {
 				c.pen.segment(start, next, half, stroke)
@@ -313,7 +315,7 @@ func drawText(
 	img *image.RGBA,
 	face font.Face,
 	text string,
-	x, baselineY float64,
+	left, baselineY float64,
 	fill color.RGBA,
 ) {
 	drawer := font.Drawer{
@@ -321,7 +323,7 @@ func drawText(
 		Src:  image.NewUniform(fill),
 		Face: face,
 		Dot: fixed.Point26_6{
-			X: fixed.Int26_6(x * 64),
+			X: fixed.Int26_6(left * 64),
 			Y: fixed.Int26_6(baselineY * 64),
 		},
 	}
@@ -346,14 +348,14 @@ func (c *canvas) mapLabels(projection Projection, labels []MapLabel) {
 			continue
 		}
 
-		x, y := projection.Pixel(label.At)
+		centerX, centerY := projection.Pixel(label.At)
 		total := mapLabelLineHeight * float64(len(lines))
-		top := y - total/2
+		top := centerY - total/2
 
 		for i, line := range lines {
 			width := textWidth(c.labelFace, line)
 			baseline := top + mapLabelLineHeight*float64(i) + float64(mapLabelTextSize)
-			left := x - width/2
+			left := centerX - width/2
 
 			// Halo keeps the label readable on top of any sector color.
 			drawText(c.img, c.labelFace, line, left+1, baseline+1, halo)
@@ -416,6 +418,7 @@ func layoutLegend(groups []LegendGroup, includeSpecial bool) legendLayout {
 	add := func(row legendRow, width float64) {
 		layout.rows = append(layout.rows, row)
 		layout.height += row.height
+
 		grow(width)
 	}
 
@@ -478,21 +481,22 @@ func (c *canvas) legend(layout legendLayout, originX, originY int) {
 	blendRect(c.img, panel, color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xeb})
 	c.pen.rect(panel, color.RGBA{R: 0x00, G: 0x00, B: 0x00, A: 0x40})
 
-	y := float64(originY + legendPadding)
+	cursorY := float64(originY + legendPadding)
 
 	for _, row := range layout.rows {
 		switch row.kind {
+		case legendKindDivider:
 		case legendKindTitle, legendKindSection:
 			drawText(c.img, c.bold11, row.text,
 				float64(originX+legendPadding),
-				y+float64(legendTitleSize),
+				cursorY+float64(legendTitleSize),
 				color.RGBA{R: 0x3f, G: 0x3f, B: 0x3f, A: 0xff},
 			)
 		case legendKindItem, legendKindSpecialRow:
-			x := originX + legendPadding
+			rowX := originX + legendPadding
 
 			if row.color != "" {
-				swatch := image.Rect(x, int(y)+3, x+legendSwatch, int(y)+3+legendSwatch)
+				swatch := image.Rect(rowX, int(cursorY)+3, rowX+legendSwatch, int(cursorY)+3+legendSwatch)
 
 				fill, ok := parseColor(row.color)
 				if !ok {
@@ -504,30 +508,30 @@ func (c *canvas) legend(layout legendLayout, originX, originY int) {
 			}
 
 			drawText(c.img, c.regular12, row.text,
-				float64(x+legendSwatch+8),
-				y+float64(legendTextSize),
+				float64(rowX+legendSwatch+8),
+				cursorY+float64(legendTextSize),
 				color.RGBA{R: 0x1f, G: 0x1f, B: 0x1f, A: 0xff},
 			)
 		}
 
-		y += row.height
+		cursorY += row.height
 	}
 }
 
 // blendRect alpha blends a translucent color over a rectangle. image/draw's
 // Over operator on an *image.RGBA destination does not premultiply a uniform
 // source color the way the caller expects, so the blend is done per pixel.
-func blendRect(img *image.RGBA, rect image.Rectangle, c color.RGBA) {
+func blendRect(img *image.RGBA, rect image.Rectangle, overlay color.RGBA) {
 	rect = rect.Intersect(img.Bounds())
-	alpha := float64(c.A) / 255
+	alpha := float64(overlay.A) / 255
 	inverse := 1 - alpha
 
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
 		for x := rect.Min.X; x < rect.Max.X; x++ {
 			i := img.PixOffset(x, y)
-			img.Pix[i] = uint8(float64(c.R)*alpha + float64(img.Pix[i])*inverse + 0.5)
-			img.Pix[i+1] = uint8(float64(c.G)*alpha + float64(img.Pix[i+1])*inverse + 0.5)
-			img.Pix[i+2] = uint8(float64(c.B)*alpha + float64(img.Pix[i+2])*inverse + 0.5)
+			img.Pix[i] = uint8(float64(overlay.R)*alpha + float64(img.Pix[i])*inverse + 0.5)
+			img.Pix[i+1] = uint8(float64(overlay.G)*alpha + float64(img.Pix[i+1])*inverse + 0.5)
+			img.Pix[i+2] = uint8(float64(overlay.B)*alpha + float64(img.Pix[i+2])*inverse + 0.5)
 			img.Pix[i+3] = 0xff
 		}
 	}
@@ -545,10 +549,10 @@ func parseColor(hex string) (color.RGBA, bool) {
 }
 
 func mustParseColor(hex string) color.RGBA {
-	c, ok := parseColor(hex)
+	parsed, ok := parseColor(hex)
 	if !ok {
 		return color.RGBA{R: 0x80, G: 0x80, B: 0x80, A: 0xff}
 	}
 
-	return c
+	return parsed
 }

@@ -162,6 +162,7 @@ func TestBuildSplitsCorridorsWhenOwnersDiffer(t *testing.T) {
 	}
 
 	foundSplit := false
+
 	for _, group := range low.Legend {
 		for _, special := range group.Special {
 			if special.Key == "eon" {
@@ -183,19 +184,19 @@ func TestProjectionFitsBounds(t *testing.T) {
 	southWest := Point{Lon: MapBounds[0][1], Lat: MapBounds[0][0]}
 	northEast := Point{Lon: MapBounds[1][1], Lat: MapBounds[1][0]}
 
-	x0, y0 := projection.Pixel(southWest)
-	x1, y1 := projection.Pixel(northEast)
+	westX, southY := projection.Pixel(southWest)
+	eastX, northY := projection.Pixel(northEast)
 
-	if x0 < -0.5 || y0 > 900.5 {
-		t.Fatalf("south west corner outside canvas: %v,%v", x0, y0)
+	if westX < -0.5 || southY > 900.5 {
+		t.Fatalf("south west corner outside canvas: %v,%v", westX, southY)
 	}
 
-	if x1 > 1600.5 || y1 < -0.5 {
-		t.Fatalf("north east corner outside canvas: %v,%v", x1, y1)
+	if eastX > 1600.5 || northY < -0.5 {
+		t.Fatalf("north east corner outside canvas: %v,%v", eastX, northY)
 	}
 
-	if x1-x0 <= 0 || y0-y1 <= 0 {
-		t.Fatalf("bounds collapsed: width %v height %v", x1-x0, y0-y1)
+	if eastX-westX <= 0 || southY-northY <= 0 {
+		t.Fatalf("bounds collapsed: width %v height %v", eastX-westX, southY-northY)
 	}
 }
 
@@ -221,6 +222,7 @@ func TestProjectionIsUndistorted(t *testing.T) {
 	// latitude a degree of longitude is shorter on the ground than a degree of
 	// latitude, and Mercator stretches both equally only in projected space.
 	lonSpan := abs(eastX - originX)
+
 	latSpan := abs(southY - originY)
 	if lonSpan >= latSpan {
 		t.Fatalf("expected a degree of latitude to span further than a degree of longitude, got %v vs %v",
@@ -249,7 +251,7 @@ func abs(v float64) float64 {
 func loadFixtures(t *testing.T) (GeojsonResponse, OwnershipResponse) {
 	t.Helper()
 
-	dir := filepath.Join("testdata")
+	dir := "testdata"
 
 	geojsonData, err := os.ReadFile(filepath.Join(dir, "geojson.json"))
 	if err != nil {

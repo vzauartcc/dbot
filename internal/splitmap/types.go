@@ -26,7 +26,9 @@ func (id *Identifier) UnmarshalJSON(data []byte) error {
 
 	if data[0] == '"' {
 		var s string
-		if err := json.Unmarshal(data, &s); err != nil {
+
+		err := json.Unmarshal(data, &s)
+		if err != nil {
 			return fmt.Errorf("decode identifier: %w", err)
 		}
 
@@ -35,12 +37,14 @@ func (id *Identifier) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	var n json.Number
-	if err := json.Unmarshal(data, &n); err != nil {
+	var number json.Number
+
+	err := json.Unmarshal(data, &number)
+	if err != nil {
 		return fmt.Errorf("decode identifier: %w", err)
 	}
 
-	*id = Identifier(n.String())
+	*id = Identifier(number.String())
 
 	return nil
 }
@@ -70,23 +74,30 @@ func (g *Geometry) UnmarshalJSON(data []byte) error {
 		Type        string          `json:"type"`
 		Coordinates json.RawMessage `json:"coordinates"`
 	}
-	if err := json.Unmarshal(data, &raw); err != nil {
+
+	err := json.Unmarshal(data, &raw)
+	if err != nil {
 		return fmt.Errorf("decode geometry: %w", err)
 	}
 
 	g.Type = raw.Type
 
 	switch raw.Type {
+	// Only the geometry types the split endpoints emit are decoded.
 	case "Polygon":
 		var rings [][][]float64
-		if err := json.Unmarshal(raw.Coordinates, &rings); err != nil {
+
+		err := json.Unmarshal(raw.Coordinates, &rings)
+		if err != nil {
 			return fmt.Errorf("decode polygon: %w", err)
 		}
 
 		g.Polygons = []Polygon{ringsToPolygon(rings)}
 	case "MultiPolygon":
 		var polys [][][][]float64
-		if err := json.Unmarshal(raw.Coordinates, &polys); err != nil {
+
+		err := json.Unmarshal(raw.Coordinates, &polys)
+		if err != nil {
 			return fmt.Errorf("decode multipolygon: %w", err)
 		}
 
@@ -126,17 +137,19 @@ func ringsToPolygon(rings [][][]float64) Polygon {
 
 func coordsToPoints(data json.RawMessage) ([]Point, error) {
 	var coords [][]float64
-	if err := json.Unmarshal(data, &coords); err != nil {
+
+	err := json.Unmarshal(data, &coords)
+	if err != nil {
 		return nil, fmt.Errorf("decode linestring: %w", err)
 	}
 
 	points := make([]Point, 0, len(coords))
-	for _, c := range coords {
-		if len(c) < 2 {
+	for _, coord := range coords {
+		if len(coord) < 2 {
 			continue
 		}
 
-		points = append(points, Point{Lon: c[0], Lat: c[1]})
+		points = append(points, Point{Lon: coord[0], Lat: coord[1]})
 	}
 
 	return points, nil

@@ -35,7 +35,7 @@ func TestRenderGolden(t *testing.T) {
 					t.Fatalf("create golden directory: %v", err)
 				}
 
-				err = os.WriteFile(path, encode(t, img), 0o644)
+				err = os.WriteFile(path, encode(t, img), 0o600)
 				if err != nil {
 					t.Fatalf("write golden: %v", err)
 				}
@@ -82,6 +82,7 @@ func TestBusySplit(t *testing.T) {
 		}
 
 		sawSpecial := false
+
 		for _, group := range styled.Legend {
 			if len(group.Special) > 0 {
 				sawSpecial = true

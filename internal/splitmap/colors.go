@@ -56,11 +56,11 @@ func AssignColors(ownership map[string]string, palette []string) map[string]stri
 		active = append(active, positionID)
 	}
 
-	slices.SortFunc(active, func(a, b string) int {
+	slices.SortFunc(active, func(left, right string) int {
 		switch {
-		case lessID(a, b):
+		case lessID(left, right):
 			return -1
-		case lessID(b, a):
+		case lessID(right, left):
 			return 1
 		default:
 			return 0
@@ -84,33 +84,34 @@ func AssignColors(ownership map[string]string, palette []string) map[string]stri
 // lessID orders ids with numeric values numerically, the way the browser's
 // default sort handles the ids the API emits, and everything else
 // lexicographically.
-func lessID(a, b string) bool {
-	ai, aErr := strconv.Atoi(a)
-	bi, bErr := strconv.Atoi(b)
+func lessID(left, right string) bool {
+	leftValue, leftErr := strconv.Atoi(left)
 
-	if aErr == nil && bErr == nil {
-		return ai < bi
+	rightValue, rightErr := strconv.Atoi(right)
+	if leftErr == nil && rightErr == nil {
+		return leftValue < rightValue
 	}
 
-	return a < b
+	return left < right
 }
 
 // AverageColors blends two hex colors channel-wise, rounding each channel the
 // same way the UI does.
 func AverageColors(colorA, colorB string) string {
-	channelsA, ok := parseHexColor(colorA)
-	if !ok {
+	channelsA, validA := parseHexColor(colorA)
+	if !validA {
 		return UnassignedColor
 	}
 
-	channelsB, ok := parseHexColor(colorB)
-	if !ok {
+	channelsB, validB := parseHexColor(colorB)
+	if !validB {
 		return UnassignedColor
 	}
 
 	out := [3]byte{}
 	for i := range out {
-		out[i] = byte((int(channelsA[i]) + int(channelsB[i]) + 1) / 2)
+		// Each channel is 0..255 and averaging two of them stays in that range.
+		out[i] = byte((int(channelsA[i]) + int(channelsB[i]) + 1) / 2) //nolint:gosec // cannot overflow
 	}
 
 	return formatHexColor(out)
@@ -125,13 +126,13 @@ func parseHexColor(color string) ([3]byte, bool) {
 	}
 
 	for i := range 3 {
-		high, ok := hexNibble(hex[i*2])
-		if !ok {
+		high, validHigh := hexNibble(hex[i*2])
+		if !validHigh {
 			return out, false
 		}
 
-		low, ok := hexNibble(hex[i*2+1])
-		if !ok {
+		low, validLow := hexNibble(hex[i*2+1])
+		if !validLow {
 			return out, false
 		}
 
@@ -141,14 +142,14 @@ func parseHexColor(color string) ([3]byte, bool) {
 	return out, true
 }
 
-func hexNibble(c byte) (byte, bool) {
+func hexNibble(character byte) (byte, bool) {
 	switch {
-	case c >= '0' && c <= '9':
-		return c - '0', true
-	case c >= 'a' && c <= 'f':
-		return c - 'a' + 10, true
-	case c >= 'A' && c <= 'F':
-		return c - 'A' + 10, true
+	case character >= '0' && character <= '9':
+		return character - '0', true
+	case character >= 'a' && character <= 'f':
+		return character - 'a' + 10, true
+	case character >= 'A' && character <= 'F':
+		return character - 'A' + 10, true
 	default:
 		return 0, false
 	}

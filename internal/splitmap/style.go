@@ -2,6 +2,7 @@ package splitmap
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -155,6 +156,33 @@ func NewStyler(geojson GeojsonResponse, ownership OwnershipResponse) *Styler {
 	return s
 }
 
+// Build derives the styling for one altitude level.
+func (s *Styler) Build(level string) StyledMap {
+	out := StyledMap{
+		Level:   level,
+		Sectors: regionsOf(s.zauColored[level]),
+		Labels:  s.labels(level),
+		Legend:  s.legend(level),
+	}
+
+	if borders, ok := s.geojson.Borders[level]; ok {
+		out.Borders = lineFeatures(borders)
+	}
+
+	if pmm, ok := s.geojson.Borders["PMM"]; ok {
+		out.PMMBorder = lineFeatures(pmm)
+	}
+
+	_, split := s.pmmKubbs()
+	out.ShowPMMKubbsBorder = len(out.PMMBorder) > 0 && split
+
+	for _, center := range NeighborCenters {
+		out.Neighbors = append(out.Neighbors, regionsOf(s.neighborColored[center][level])...)
+	}
+
+	return out
+}
+
 // indexPositions maps position ids to positions for every facility.
 func (s *Styler) indexPositions() {
 	s.positionByCenter = make(map[string]map[string]Position, 5)
@@ -196,13 +224,8 @@ func (s *Styler) indexSectorOwners() {
 // and low images.
 func (s *Styler) colorZAU() {
 	combined := make(map[string]string, len(s.ownership.ZAU.High)+len(s.ownership.ZAU.Low))
-	for sectorID, ownerID := range s.ownership.ZAU.Low {
-		combined[sectorID] = ownerID
-	}
-
-	for sectorID, ownerID := range s.ownership.ZAU.High {
-		combined[sectorID] = ownerID
-	}
+	maps.Copy(combined, s.ownership.ZAU.Low)
+	maps.Copy(combined, s.ownership.ZAU.High)
 
 	s.zauColorMap = AssignColors(combined, ZAUColors)
 	s.zauColored = map[string]coloredFeatures{
@@ -221,6 +244,7 @@ func (s *Styler) colorZAUSectors(raw FeatureCollection, level string) coloredFea
 	fillByName := make(map[string]string, len(colored.features))
 	for i, feature := range colored.features {
 		color := UnassignedColor
+
 		if ownerID, ok := ownership[string(feature.Properties.ID)]; ok {
 			if mapped := s.zauColorMap[ownerID]; mapped != "" {
 				color = mapped
@@ -234,6 +258,7 @@ func (s *Styler) colorZAUSectors(raw FeatureCollection, level string) coloredFea
 	// Corridor sectors inherit the blend of their two parent sectors' colors.
 	blend := func(target, a, b string) {
 		colorA, okA := fillByName[a]
+
 		colorB, okB := fillByName[b]
 		if !okA || !okB {
 			return
@@ -313,6 +338,7 @@ func colorNeighbor(
 
 	for i, feature := range colored.features {
 		color := UnassignedColor
+
 		if ownerID, ok := ownership[string(feature.Properties.ID)]; ok {
 			if mapped := colorMap[ownerID]; mapped != "" {
 				color = mapped
@@ -463,55 +489,41 @@ func pmmKubbsRows(ownerPMM, ownerKUBBS Owner, colorPMM, colorKUBBS string) []Leg
 	}
 }
 
-// pmmKubbsSplit reports whether the PMM high sector and the KUBBS low sector
-// are owned by different positions, which the UI shows as a split corridor.
-func (s *Styler) pmmKubbsSplit() (Owner, Owner, string, string, bool) {
-	pullman, ok := s.zauColored[LevelHigh].byName("PULLMAN")
-	if !ok {
-		return Owner{}, Owner{}, "", "", false
+// pmmKubbsSplit describes the PMM/KUBBS split corridor: the high PULLMAN
+// sector and the low KUBBS sector. It reports false unless both sectors exist,
+// both are owned, and their owners differ, matching the UI.
+type pmmKubbsSplit struct {
+	pmm        Owner
+	kubbs      Owner
+	colorPMM   string
+	colorKubbs string
+}
+
+func (s *Styler) pmmKubbs() (pmmKubbsSplit, bool) {
+	pullman, found := s.zauColored[LevelHigh].byName("PULLMAN")
+	if !found {
+		return pmmKubbsSplit{}, false
 	}
 
-	kubbs, ok := s.zauColored[LevelLow].byName("KUBBS")
-	if !ok {
-		return Owner{}, Owner{}, "", "", false
+	kubbs, found := s.zauColored[LevelLow].byName("KUBBS")
+	if !found {
+		return pmmKubbsSplit{}, false
 	}
 
 	ownerPMM := s.owner(pullman.feature)
-	ownerKUBBS := s.owner(kubbs.feature)
 
+	ownerKubbs := s.owner(kubbs.feature)
 	if pullman.fill == kubbs.fill ||
-		ownerPMM.Name == unassignedName || ownerKUBBS.Name == unassignedName {
-		return Owner{}, Owner{}, "", "", false
+		ownerPMM.Name == unassignedName || ownerKubbs.Name == unassignedName {
+		return pmmKubbsSplit{}, false
 	}
 
-	return ownerPMM, ownerKUBBS, pullman.fill, kubbs.fill, true
-}
-
-// Build derives the styling for one altitude level.
-func (s *Styler) Build(level string) StyledMap {
-	out := StyledMap{
-		Level:   level,
-		Sectors: regionsOf(s.zauColored[level]),
-		Labels:  s.labels(level),
-		Legend:  s.legend(level),
-	}
-
-	if borders, ok := s.geojson.Borders[level]; ok {
-		out.Borders = lineFeatures(borders)
-	}
-
-	if pmm, ok := s.geojson.Borders["PMM"]; ok {
-		out.PMMBorder = lineFeatures(pmm)
-	}
-
-	_, _, _, _, split := s.pmmKubbsSplit()
-	out.ShowPMMKubbsBorder = len(out.PMMBorder) > 0 && split
-
-	for _, center := range NeighborCenters {
-		out.Neighbors = append(out.Neighbors, regionsOf(s.neighborColored[center][level])...)
-	}
-
-	return out
+	return pmmKubbsSplit{
+		pmm:        ownerPMM,
+		kubbs:      ownerKubbs,
+		colorPMM:   pullman.fill,
+		colorKubbs: kubbs.fill,
+	}, true
 }
 
 func regionsOf(colored coloredFeatures) []StyledRegion {
@@ -575,7 +587,9 @@ func (s *Styler) legendGroup(
 	}
 
 	active := make([]string, 0)
+
 	seen := make(map[string]struct{})
+
 	for sectorID, ownerID := range ownership {
 		if _, ok := present[sectorID]; !ok {
 			continue
@@ -629,11 +643,11 @@ func (s *Styler) specialLegend(level string) []LegendSpecialItem {
 		})
 	}
 
-	if ownerPMM, ownerKUBBS, colorPMM, colorKUBBS, ok := s.pmmKubbsSplit(); ok {
+	if split, found := s.pmmKubbs(); found {
 		items = append(items, LegendSpecialItem{
 			Key:   "pmm",
 			Title: "PMM / KUBBS",
-			Rows:  pmmKubbsRows(ownerPMM, ownerKUBBS, colorPMM, colorKUBBS),
+			Rows:  pmmKubbsRows(split.pmm, split.kubbs, split.colorPMM, split.colorKubbs),
 		})
 	}
 
@@ -653,14 +667,14 @@ func (s *Styler) labels(level string) []MapLabel {
 	labels := make([]MapLabel, 0, 4)
 
 	push := func(key string, lines []string) {
-		at, ok := CorridorLabelCoords[key]
+		coords, ok := CorridorLabelCoords[key]
 		if !ok || len(lines) == 0 {
 			return
 		}
 
 		labels = append(labels, MapLabel{
 			Key:   key,
-			At:    Point{Lon: at[1], Lat: at[0]},
+			At:    Point{Lon: coords[1], Lat: coords[0]},
 			Lines: lines,
 		})
 	}
@@ -676,8 +690,8 @@ func (s *Styler) labels(level string) []MapLabel {
 		push(spec.key, spec.labelLines(rows))
 	}
 
-	if ownerPMM, ownerKUBBS, colorPMM, colorKUBBS, ok := s.pmmKubbsSplit(); ok {
-		rows := pmmKubbsRows(ownerPMM, ownerKUBBS, colorPMM, colorKUBBS)
+	if split, ok := s.pmmKubbs(); ok {
+		rows := pmmKubbsRows(split.pmm, split.kubbs, split.colorPMM, split.colorKubbs)
 		if level == LevelLow {
 			push("pmm", []string{rows[1].Text, rows[2].Text})
 		} else {
@@ -689,21 +703,21 @@ func (s *Styler) labels(level string) []MapLabel {
 }
 
 func sortIDs(ids []string) {
-	slices.SortFunc(ids, func(a, b string) int {
-		ai, aErr := strconv.Atoi(a)
-		bi, bErr := strconv.Atoi(b)
+	slices.SortFunc(ids, func(left, right string) int {
+		leftValue, leftErr := strconv.Atoi(left)
+		rightValue, rightErr := strconv.Atoi(right)
 
-		if aErr == nil && bErr == nil {
+		if leftErr == nil && rightErr == nil {
 			switch {
-			case ai < bi:
+			case leftValue < rightValue:
 				return -1
-			case ai > bi:
+			case leftValue > rightValue:
 				return 1
 			default:
 				return 0
 			}
 		}
 
-		return strings.Compare(a, b)
+		return strings.Compare(left, right)
 	})
 }

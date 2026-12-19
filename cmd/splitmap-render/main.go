@@ -25,8 +25,16 @@ import (
 	"github.com/vzauartcc/dbot/internal/splitmap"
 )
 
+var (
+	errUnknownLevel             = errors.New("unknown level")
+	errBothPayloadPathsRequired = errors.New("-geojson and -ownership must be given together")
+	errPayloadSourceRequired    = errors.New("either -geojson/-ownership or -api is required")
+	errUnexpectedStatus         = errors.New("unexpected status")
+)
+
 func main() {
-	if err := run(); err != nil {
+	err := run()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "splitmap-render:", err)
 		os.Exit(1)
 	}
@@ -44,6 +52,7 @@ func run() error {
 		noLabels      = flag.Bool("no-corridor-labels", false, "skip the corridor text labels drawn on the map")
 		levels        = flag.String("levels", "high,low", "comma separated levels to render")
 	)
+
 	flag.Parse()
 
 	geojsonData, ownershipData, err := loadPayloads(*apiBase, *apiKey, *geojsonPath, *ownershipPath)
@@ -73,14 +82,14 @@ func run() error {
 	opts.Height = *height
 	opts.ShowCorridorLabels = !*noLabels
 
-	for _, level := range strings.Split(*levels, ",") {
+	for level := range strings.SplitSeq(*levels, ",") {
 		level = strings.TrimSpace(level)
 		if level == "" {
 			continue
 		}
 
 		if level != splitmap.LevelHigh && level != splitmap.LevelLow {
-			return fmt.Errorf("unknown level %q", level)
+			return fmt.Errorf("%w: %q", errUnknownLevel, level)
 		}
 
 		data, err := splitmap.RenderBytes(styler.Build(level), opts)
@@ -90,12 +99,15 @@ func run() error {
 
 		path := filepath.Join(*outDir, "sectors-"+level+".png")
 
-		err = os.WriteFile(path, data, 0o644)
+		err = os.WriteFile(path, data, 0o600)
 		if err != nil {
 			return fmt.Errorf("write %s: %w", path, err)
 		}
 
-		fmt.Printf("wrote %s (%d bytes)\n", path, len(data))
+		_, err = fmt.Fprintf(os.Stdout, "wrote %s (%d bytes)\n", path, len(data))
+		if err != nil {
+			return fmt.Errorf("report %s: %w", path, err)
+		}
 	}
 
 	return nil
@@ -106,7 +118,7 @@ func loadPayloads(
 ) ([]byte, []byte, error) {
 	if geojsonPath != "" || ownershipPath != "" {
 		if geojsonPath == "" || ownershipPath == "" {
-			return nil, nil, errors.New("-geojson and -ownership must be given together")
+			return nil, nil, errBothPayloadPathsRequired
 		}
 
 		geojson, err := os.ReadFile(geojsonPath)
@@ -123,9 +135,7 @@ func loadPayloads(
 	}
 
 	if apiBase == "" {
-		return nil, nil, errors.New(
-			"either -geojson/-ownership or -api is required",
-		)
+		return nil, nil, errPayloadSourceRequired
 	}
 
 	geojson, err := fetch(apiBase, apiKey, "/split/geojson")
@@ -177,7 +187,7 @@ func fetch(apiBase, apiKey, path string) ([]byte, error) {
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("fetch %s: unexpected status %d", path, resp.StatusCode)
+		return nil, fmt.Errorf("%w: %s returned %d", errUnexpectedStatus, path, resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(resp.Body)
