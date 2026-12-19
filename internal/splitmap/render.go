@@ -270,10 +270,10 @@ func (c *canvas) dashed(pixels [][2]float64, weight float64, stroke color.RGBA) 
 // --- text -------------------------------------------------------------------
 
 const (
-	mapLabelTextSize          = 11
-	mapLabelLineHeight        = 13
-	legendTextSize            = 12
-	legendTitleSize           = 11
+	mapLabelTextSize   = 11
+	mapLabelLineHeight = 13
+	legendTextSize     = 12
+	legendTitleSize    = 11
 )
 
 var (
@@ -473,8 +473,9 @@ func (c *canvas) legend(layout legendLayout, originX, originY int) {
 		originY+int(math.Ceil(layout.height)),
 	)
 
-	draw.Draw(c.img, panel,
-		image.NewUniform(color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xeb}), image.Point{}, draw.Over)
+	// The web UI paints the legend over the map with a translucent white panel,
+	// so blend it against the existing pixels instead of overwriting them.
+	blendRect(c.img, panel, color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xeb})
 	c.pen.rect(panel, color.RGBA{R: 0x00, G: 0x00, B: 0x00, A: 0x40})
 
 	y := float64(originY + legendPadding)
@@ -510,6 +511,25 @@ func (c *canvas) legend(layout legendLayout, originX, originY int) {
 		}
 
 		y += row.height
+	}
+}
+
+// blendRect alpha blends a translucent color over a rectangle. image/draw's
+// Over operator on an *image.RGBA destination does not premultiply a uniform
+// source color the way the caller expects, so the blend is done per pixel.
+func blendRect(img *image.RGBA, rect image.Rectangle, c color.RGBA) {
+	rect = rect.Intersect(img.Bounds())
+	alpha := float64(c.A) / 255
+	inverse := 1 - alpha
+
+	for y := rect.Min.Y; y < rect.Max.Y; y++ {
+		for x := rect.Min.X; x < rect.Max.X; x++ {
+			i := img.PixOffset(x, y)
+			img.Pix[i] = uint8(float64(c.R)*alpha + float64(img.Pix[i])*inverse + 0.5)
+			img.Pix[i+1] = uint8(float64(c.G)*alpha + float64(img.Pix[i+1])*inverse + 0.5)
+			img.Pix[i+2] = uint8(float64(c.B)*alpha + float64(img.Pix[i+2])*inverse + 0.5)
+			img.Pix[i+3] = 0xff
+		}
 	}
 }
 

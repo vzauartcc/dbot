@@ -327,4 +327,3 @@ func ParseOwnership(data []byte) (OwnershipResponse, error) {
 
 	return resp, nil
 }
-

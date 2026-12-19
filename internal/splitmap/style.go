@@ -88,10 +88,10 @@ const unassignedName = "N/A"
 type StyledMap struct {
 	Level string
 
-	Sectors  []StyledRegion
-	Borders  []StyledLine
-	Labels   []MapLabel
-	Legend   []LegendGroup
+	Sectors   []StyledRegion
+	Borders   []StyledLine
+	Labels    []MapLabel
+	Legend    []LegendGroup
 	Neighbors []StyledRegion
 
 	// ShowPMMKubbsBorder reports whether the PMM/KUBBS split border is drawn.

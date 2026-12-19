@@ -9,7 +9,8 @@ type Projection struct {
 	// per mercator unit, shared by both axes so the map is not distorted.
 	offsetX, offsetY float64
 	scale            float64
-	minX, minY       float64
+	// maxY flips mercator's northward y axis to the canvas' southward y axis.
+	maxY float64
 }
 
 // NewProjection builds a projection that fits MapBounds into a width x height
@@ -24,21 +25,20 @@ func NewProjection(width, height float64, insets [4]float64) Projection {
 	bottom := height - insets[2]
 
 	boundsWidth := northEastX - southWestX
-	boundsHeight := southWestY - northEastY
+	// Mercator y grows north, so the north edge has the larger value.
+	boundsHeight := northEastY - southWestY
 
 	scale := math.Min((right-left)/boundsWidth, (bottom-top)/boundsHeight)
 
-	// Center the fitted bounds inside the available area. Y grows downward on
-	// the canvas, so the mercator origin is the north west corner.
+	// Center the fitted bounds inside the available area.
 	offsetX := left + ((right-left)-boundsWidth*scale)/2 - southWestX*scale
-	offsetY := top + ((bottom-top)-boundsHeight*scale)/2 - northEastY*scale
+	offsetY := top + ((bottom-top)-boundsHeight*scale)/2
 
 	return Projection{
 		offsetX: offsetX,
 		offsetY: offsetY,
 		scale:   scale,
-		minX:    southWestX,
-		minY:    northEastY,
+		maxY:    northEastY,
 	}
 }
 
@@ -47,7 +47,7 @@ func NewProjection(width, height float64, insets [4]float64) Projection {
 func (p Projection) Pixel(point Point) (float64, float64) {
 	x, y := mercator(point.Lon, point.Lat)
 
-	return p.offsetX + x*p.scale, p.offsetY + y*p.scale
+	return p.offsetX + x*p.scale, p.offsetY + (p.maxY-y)*p.scale
 }
 
 func mercator(lon, lat float64) (float64, float64) {
