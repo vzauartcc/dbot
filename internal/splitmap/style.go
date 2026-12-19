@@ -18,9 +18,9 @@ var MapBounds = [2][2]float64{
 // CorridorLabelCoords are the fixed map positions of the co-owned corridor
 // labels, as [lat, lng].
 var CorridorLabelCoords = map[string][2]float64{
-	"iow": {42.182026, -90.919368},
+	"iow": {42.048326, -90.126042},
 	"bdf": {40.9, -90.4},
-	"bvt": {41.375229, -88.163288},
+	"bvt": {41.232735, -87.907818},
 	"eon": {41.120992, -88.302134},
 	"pmm": {42.77505, -86.045098},
 }
