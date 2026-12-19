@@ -102,8 +102,48 @@ func Render(styled StyledMap, opts Options) image.Image {
 
 	canvas.regions(projection, styled.Neighbors)
 	canvas.legend(legend, legendMargin, legendMargin)
+	canvas.levelTitleText(levelTitle(styled.Level), height)
 
 	return img
+}
+
+// Level titles shown in the bottom left badge. The altitude band comes from the
+// ZAU high/low stratum definition.
+const (
+	HighLevelTitle = "FL240+"
+	LowLevelTitle  = "SFC - FL230"
+)
+
+// levelTitle maps a level name to its badge text.
+func levelTitle(level string) string {
+	if level == LevelLow {
+		return LowLevelTitle
+	}
+
+	return HighLevelTitle
+}
+
+// levelTitleText draws the stratum title in the bottom left corner so a single
+// image can be identified on its own. The text sits straight on the map with a
+// white halo, matching the corridor labels.
+func (c *canvas) levelTitleText(title string, height int) {
+	face := newFace(boldFont, levelTitleTextSize)
+
+	left := float64(levelTitleMargin)
+	baseline := float64(height - levelTitleMargin)
+
+	halo := color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+	ink := color.RGBA{R: 0x1f, G: 0x1f, B: 0x1f, A: 0xff}
+
+	// A two pixel halo keeps the text readable over any sector color.
+	for _, offset := range [][2]float64{
+		{-2, 0}, {2, 0}, {0, -2}, {0, 2},
+		{-1.5, -1.5}, {1.5, -1.5}, {-1.5, 1.5}, {1.5, 1.5},
+	} {
+		drawText(c.img, face, title, left+offset[0], baseline+offset[1], halo)
+	}
+
+	drawText(c.img, face, title, left, baseline, ink)
 }
 
 // RenderBytes draws one map image and encodes it as PNG.
@@ -376,6 +416,9 @@ const (
 	legendTitleHeight = 18
 	legendDividerGap  = 10
 	legendSwatch      = 13
+
+	levelTitleTextSize = 44
+	levelTitleMargin   = 16
 )
 
 type legendKind int
