@@ -33,7 +33,7 @@ func SplitMapHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Int
 		return
 	}
 
-	err := splitpost.Post(ctx, s, splitpost.ChannelID, cache.SplitMapMessages{})
+	err := splitpost.Post(ctx, s, splitpost.ChannelID, cache.SplitMapMessages{}, false)
 	if err != nil {
 		slog.ErrorContext(ctx, "Error posting split maps for /splitmap",
 			"member", helpers.GetMemberName(i.Member),

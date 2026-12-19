@@ -137,6 +137,31 @@ func SetSplitMapMessage(ctx context.Context, channelID, messageID string) error 
 	return instance.client.Set(ctx, "dbot:splitmap:"+channelID, messageID, 0).Err()
 }
 
+func GetSplitFingerprint(ctx context.Context, channelID string) (string, error) {
+	if instance == nil || instance.client == nil {
+		return "", ErrNotConnected
+	}
+
+	result, err := instance.client.Get(ctx, "dbot:splitfingerprint:"+channelID).Result()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return "", nil
+		}
+
+		return "", err
+	}
+
+	return result, nil
+}
+
+func SetSplitFingerprint(ctx context.Context, channelID, fingerprint string) error {
+	if instance == nil || instance.client == nil {
+		return ErrNotConnected
+	}
+
+	return instance.client.Set(ctx, "dbot:splitfingerprint:"+channelID, fingerprint, 0).Err()
+}
+
 func StartRedisQueue(s *discordgo.Session, cfg *config.Config) {
 	ctx := context.Background()
 	if instance != nil && instance.ctx != nil {
@@ -246,8 +271,16 @@ func (SplitMapMessages) Save(ctx context.Context, channelID, messageID string) e
 	return SetSplitMapMessage(ctx, channelID, messageID)
 }
 
+func (SplitMapMessages) Fingerprint(ctx context.Context, channelID string) (string, error) {
+	return GetSplitFingerprint(ctx, channelID)
+}
+
+func (SplitMapMessages) SaveFingerprint(ctx context.Context, channelID, fingerprint string) error {
+	return SetSplitFingerprint(ctx, channelID, fingerprint)
+}
+
 func handleSplitUpdate(ctx context.Context, s *discordgo.Session) {
-	err := splitpost.Post(ctx, s, splitpost.ChannelID, SplitMapMessages{})
+	err := splitpost.Post(ctx, s, splitpost.ChannelID, SplitMapMessages{}, true)
 	if err != nil {
 		slog.ErrorContext(ctx, "Error posting split maps", "error", err)
 		telemetry.RecordError(ctx, err, "post split maps failed")
