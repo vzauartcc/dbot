@@ -26,10 +26,13 @@ type UserData struct {
 	Token string `json:"token"`
 }
 
+type QueueHandler func(ctx context.Context, s *discordgo.Session)
+
 var (
-	instance        *Instance
-	ErrNotConnected = errors.New("redis not connected")
-	sessionReady    atomic.Bool
+	extraQueueHandlers = map[string]QueueHandler{}
+	instance           *Instance
+	ErrNotConnected    = errors.New("redis not connected")
+	sessionReady       atomic.Bool
 )
 
 type Instance struct {
@@ -111,6 +114,35 @@ func SetReminderMessage(ctx context.Context, channelID string, messageID string)
 	return nil
 }
 
+func RegisterQueueHandler(name string, handler QueueHandler) {
+	extraQueueHandlers[name] = handler
+}
+
+func GetSplitMapMessage(ctx context.Context, channelID string) (string, error) {
+	if instance == nil || instance.client == nil {
+		return "", ErrNotConnected
+	}
+
+	result, err := instance.client.Get(ctx, "dbot:splitmap:"+channelID).Result()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return "", nil
+		}
+
+		return "", err
+	}
+
+	return result, nil
+}
+
+func SetSplitMapMessage(ctx context.Context, channelID, messageID string) error {
+	if instance == nil || instance.client == nil {
+		return ErrNotConnected
+	}
+
+	return instance.client.Set(ctx, "dbot:splitmap:"+channelID, messageID, 0).Err()
+}
+
 func StartRedisQueue(s *discordgo.Session, cfg *config.Config) {
 	ctx := context.Background()
 	if instance != nil && instance.ctx != nil {
@@ -146,7 +178,7 @@ func StartRedisQueue(s *discordgo.Session, cfg *config.Config) {
 			continue
 		}
 
-		result, err := instance.client.BRPop(ctx, 0, "dbot:new_discord_user", "dbot:remove_discord_user", "dbot:update_user", "dbot:config_update", "dbot:student_assignment").
+		result, err := instance.client.BRPop(ctx, 0, "dbot:new_discord_user", "dbot:remove_discord_user", "dbot:update_user", "dbot:config_update", "dbot:student_assignment", "dbot:update_split").
 			Result()
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -172,6 +204,12 @@ func handleQueueMessage(ctx context.Context, s *discordgo.Session, queueName, da
 
 	if queueName == "dbot:config_update" {
 		handleConfigUpdate(ctx)
+
+		return
+	}
+
+	if handler, ok := extraQueueHandlers[queueName]; ok {
+		handler(ctx, s)
 
 		return
 	}

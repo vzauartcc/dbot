@@ -175,6 +175,8 @@ func run() error {
 	}
 	defer s.Close()
 
+	bot.RegisterQueueHandlers()
+
 	bot.RegisterCommands(ctx, s, cfg)
 
 	runner := tasks.SetupTasks(ctx, s, cfg)

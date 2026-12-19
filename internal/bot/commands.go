@@ -13,6 +13,10 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
+func RegisterQueueHandlers() {
+	commands.RegisterSplitMapQueueHandler()
+}
+
 func RegisterCommands(ctx context.Context, s *discordgo.Session, cfg *config.Config) {
 	ctx, span := telemetry.Tracer().Start(ctx, "bot.register_commands")
 	defer span.End()
