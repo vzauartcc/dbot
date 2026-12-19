@@ -18,6 +18,7 @@ import (
 	"github.com/vzauartcc/dbot/internal/bot"
 	"github.com/vzauartcc/dbot/internal/cache"
 	"github.com/vzauartcc/dbot/internal/config"
+	"github.com/vzauartcc/dbot/internal/splitpost"
 	"github.com/vzauartcc/dbot/internal/tasks"
 	"github.com/vzauartcc/dbot/internal/telemetry"
 )
@@ -175,7 +176,7 @@ func run() error {
 	}
 	defer s.Close()
 
-	bot.RegisterQueueHandlers()
+	splitpost.RegisterQueueHandler()
 
 	bot.RegisterCommands(ctx, s, cfg)
 
