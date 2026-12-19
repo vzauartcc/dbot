@@ -15,6 +15,7 @@ import (
 	zauapi "github.com/vzauartcc/dbot/internal/api"
 	"github.com/vzauartcc/dbot/internal/api/models"
 	"github.com/vzauartcc/dbot/internal/config"
+	"github.com/vzauartcc/dbot/internal/splitpost"
 	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 	"go.opentelemetry.io/otel/attribute"
@@ -26,13 +27,10 @@ type UserData struct {
 	Token string `json:"token"`
 }
 
-type QueueHandler func(ctx context.Context, s *discordgo.Session)
-
 var (
-	extraQueueHandlers = map[string]QueueHandler{}
-	instance           *Instance
-	ErrNotConnected    = errors.New("redis not connected")
-	sessionReady       atomic.Bool
+	instance        *Instance
+	ErrNotConnected = errors.New("redis not connected")
+	sessionReady    atomic.Bool
 )
 
 type Instance struct {
@@ -112,10 +110,6 @@ func SetReminderMessage(ctx context.Context, channelID string, messageID string)
 	}
 
 	return nil
-}
-
-func RegisterQueueHandler(name string, handler QueueHandler) {
-	extraQueueHandlers[name] = handler
 }
 
 func GetSplitMapMessage(ctx context.Context, channelID string) (string, error) {
@@ -208,8 +202,8 @@ func handleQueueMessage(ctx context.Context, s *discordgo.Session, queueName, da
 		return
 	}
 
-	if handler, ok := extraQueueHandlers[queueName]; ok {
-		handler(ctx, s)
+	if queueName == "dbot:update_split" {
+		handleSplitUpdate(ctx, s)
 
 		return
 	}
@@ -239,6 +233,24 @@ func queueSpanAttributes(queueName string, payload string) []attribute.KeyValue 
 	return []attribute.KeyValue{
 		attribute.String("queue.name", queueName),
 		attribute.Int("queue.payload_bytes", len(payload)),
+	}
+}
+
+type SplitMapMessages struct{}
+
+func (SplitMapMessages) Previous(ctx context.Context, channelID string) (string, error) {
+	return GetSplitMapMessage(ctx, channelID)
+}
+
+func (SplitMapMessages) Save(ctx context.Context, channelID, messageID string) error {
+	return SetSplitMapMessage(ctx, channelID, messageID)
+}
+
+func handleSplitUpdate(ctx context.Context, s *discordgo.Session) {
+	err := splitpost.Post(ctx, s, splitpost.ChannelID, SplitMapMessages{})
+	if err != nil {
+		slog.ErrorContext(ctx, "Error posting split maps", "error", err)
+		telemetry.RecordError(ctx, err, "post split maps failed")
 	}
 }
 

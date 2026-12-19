@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/vzauartcc/dbot/internal/cache"
 	"github.com/vzauartcc/dbot/internal/splitpost"
 	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
@@ -32,7 +33,7 @@ func SplitMapHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Int
 		return
 	}
 
-	err := splitpost.Post(ctx, s, splitpost.ChannelID)
+	err := splitpost.Post(ctx, s, splitpost.ChannelID, cache.SplitMapMessages{})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error posting split maps for /splitmap",
 			"member", helpers.GetMemberName(i.Member),

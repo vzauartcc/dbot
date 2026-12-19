@@ -8,9 +8,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	zauapi "github.com/vzauartcc/dbot/internal/api"
-	"github.com/vzauartcc/dbot/internal/cache"
 	"github.com/vzauartcc/dbot/internal/splitmap"
-	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 )
 
@@ -18,20 +16,13 @@ var errNoSplitMapsRendered = errors.New("no split map levels rendered")
 
 const ChannelID = "756591476569276544"
 
-func RegisterQueueHandler() {
-	cache.RegisterQueueHandler("dbot:update_split", handleUpdateSplit)
+type MessageStore interface {
+	Previous(ctx context.Context, channelID string) (string, error)
+	Save(ctx context.Context, channelID, messageID string) error
 }
 
-func handleUpdateSplit(ctx context.Context, s *discordgo.Session) {
-	err := Post(ctx, s, ChannelID)
-	if err != nil {
-		slog.ErrorContext(ctx, "Error posting split maps", "error", err)
-		telemetry.RecordError(ctx, err, "post split maps failed")
-	}
-}
-
-func Post(ctx context.Context, s *discordgo.Session, channelID string) error {
-	previousID, err := cache.GetSplitMapMessage(ctx, channelID)
+func Post(ctx context.Context, s *discordgo.Session, channelID string, store MessageStore) error {
+	previousID, err := store.Previous(ctx, channelID)
 	if err != nil {
 		slog.WarnContext(ctx, "Error reading previous split map message id",
 			"channel_id", channelID,
@@ -62,7 +53,7 @@ func Post(ctx context.Context, s *discordgo.Session, channelID string) error {
 		return err
 	}
 
-	err = cache.SetSplitMapMessage(ctx, channelID, msg.ID)
+	err = store.Save(ctx, channelID, msg.ID)
 	if err != nil {
 		slog.WarnContext(ctx, "Error storing split map message id",
 			"channel_id", channelID,
