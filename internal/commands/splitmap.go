@@ -15,8 +15,6 @@ import (
 
 var errNoSplitMapsRendered = errors.New("no split map levels rendered")
 
-// splitMapChannelID is the only channel /splitmap may be used in, matching the
-// channel /pirep is restricted to.
 const splitMapChannelID = "756591476569276544"
 
 var SplitMap = &discordgo.ApplicationCommand{
@@ -72,8 +70,6 @@ func SplitMapHandler(ctx context.Context, s *discordgo.Session, i *discordgo.Int
 	}
 }
 
-// buildSplitMapFiles fetches the split payloads and renders both altitude
-// levels as PNG attachments.
 func buildSplitMapFiles(ctx context.Context) ([]*discordgo.File, error) {
 	client := zauapi.GetClient()
 

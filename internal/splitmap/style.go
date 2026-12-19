@@ -8,24 +8,21 @@ import (
 	"strings"
 )
 
-// MapBounds is the Leaflet fitBounds viewport used by the web map, in
-// [southWest, northEast] lat/lng order.
+// MapBounds is the Leaflet fitBounds viewport, [southWest, northEast] lat/lng.
 var MapBounds = [2][2]float64{
 	{39.610179882405795, -96.31045234346043},
 	{44.07851537556797, -82.25578162931266},
 }
 
-// CorridorLabelCoords are the fixed map positions of the co-owned corridor
-// labels, as [lat, lng].
+// CorridorLabelCoords are [lat, lng].
 var CorridorLabelCoords = map[string][2]float64{
 	"iow": {42.048326, -90.126042},
 	"bdf": {40.9, -90.4},
 	"bvt": {41.232735, -87.907818},
 	"eon": {41.120992, -88.302134},
-	"pmm": {42.77505, -86.045098},
+	"pmm": {42.866587, -85.600864},
 }
 
-// StyledRegion is a polygon ready to be drawn with its computed fill color.
 type StyledRegion struct {
 	Name     string
 	ID       string
@@ -33,59 +30,51 @@ type StyledRegion struct {
 	Fill     string
 }
 
-// StyledLine is a border line ready to be drawn. BorderType selects the stroke
-// style the same way the web UI does: "ZAU", "Neighbor" or "InteriorBoundary".
 type StyledLine struct {
 	Points     []Point
 	BorderType string
 }
 
-// LegendItem is one legend row: a colored swatch and its callsign label.
 type LegendItem struct {
 	Label string
 	Color string
 }
 
-// LegendSpecialRow is one row of a co-owned corridor legend section. Color is
-// empty for rows that only carry text, such as an altitude band.
 type LegendSpecialRow struct {
 	Text  string
 	Color string
 }
 
-// LegendSpecialItem is a corridor legend section with its rows.
 type LegendSpecialItem struct {
 	Key   string
 	Title string
 	Rows  []LegendSpecialRow
 }
 
-// LegendGroup is a legend section for one facility.
 type LegendGroup struct {
 	Title   string
 	Items   []LegendItem
 	Special []LegendSpecialItem
 }
 
-// MapLabel is a text label drawn directly on the map at a fixed coordinate.
 type MapLabel struct {
 	Key   string
 	At    Point
 	Lines []string
 }
 
-// Owner is the controlling position of a sector.
 type Owner struct {
 	ID   string
 	Name string
 }
 
-// UnassignedOwner is the owner reported for sectors nobody controls.
 var UnassignedOwner = Owner{ID: "0", Name: "N/A"}
 
 const unassignedName = "N/A"
 
-// StyledMap is the fully derived rendering description of one altitude level.
+// StyledMap is the derived rendering description of one altitude level. Both
+// levels must be built from the same Styler: the PMM/KUBBS split compares a high
+// sector against a low sector, as SplitMap.vue does.
 type StyledMap struct {
 	Level string
 
@@ -95,16 +84,10 @@ type StyledMap struct {
 	Legend    []LegendGroup
 	Neighbors []StyledRegion
 
-	// ShowPMMKubbsBorder reports whether the PMM/KUBBS split border is drawn.
 	ShowPMMKubbsBorder bool
 	PMMBorder          []StyledLine
 }
 
-// Styler derives map styling from the split API payloads. It mirrors the
-// computed properties of SplitMap.vue, including the UI's habit of reading the
-// other altitude level when deciding corridor ownership (the PMM/KUBBS split
-// compares a high sector against a low sector), so both levels must be built
-// from the same Styler.
 type Styler struct {
 	geojson   GeojsonResponse
 	ownership Ownership
@@ -118,13 +101,12 @@ type Styler struct {
 	neighborColored  map[string]map[string]coloredFeatures
 }
 
-// coloredFeatures pairs each feature of a collection with its computed fill.
+// coloredFeatures pairs each feature with its computed fill.
 type coloredFeatures struct {
 	features []Feature
 	fill     []string
 }
 
-// coloredFeature is one feature with its computed fill color.
 type coloredFeature struct {
 	feature Feature
 	fill    string
@@ -140,7 +122,6 @@ func (c coloredFeatures) byName(name string) (coloredFeature, bool) {
 	return coloredFeature{}, false
 }
 
-// NewStyler builds a Styler from the two split API responses.
 func NewStyler(geojson GeojsonResponse, ownership OwnershipResponse) *Styler {
 	s := &Styler{
 		geojson:   geojson,
@@ -156,7 +137,6 @@ func NewStyler(geojson GeojsonResponse, ownership OwnershipResponse) *Styler {
 	return s
 }
 
-// Build derives the styling for one altitude level.
 func (s *Styler) Build(level string) StyledMap {
 	out := StyledMap{
 		Level:   level,
@@ -183,7 +163,6 @@ func (s *Styler) Build(level string) StyledMap {
 	return out
 }
 
-// indexPositions maps position ids to positions for every facility.
 func (s *Styler) indexPositions() {
 	s.positionByCenter = make(map[string]map[string]Position, 5)
 
@@ -197,9 +176,6 @@ func (s *Styler) indexPositions() {
 	}
 }
 
-// indexSectorOwners inverts the ZAU ownership maps into sector id to owning
-// position, per altitude level. Ownership assigned to an unknown position is
-// ignored, matching the UI.
 func (s *Styler) indexSectorOwners() {
 	s.sectorOwner = map[string]map[string]Position{LevelHigh: {}, LevelLow: {}}
 	zauPositions := s.positionByCenter["zau"]
@@ -219,9 +195,6 @@ func (s *Styler) indexSectorOwners() {
 	record(LevelLow, s.ownership.ZAU.Low)
 }
 
-// colorZAU computes the sector fill colors for both levels. The color map is
-// built from both levels together so a position keeps its color in the high
-// and low images.
 func (s *Styler) colorZAU() {
 	combined := make(map[string]string, len(s.ownership.ZAU.High)+len(s.ownership.ZAU.Low))
 	maps.Copy(combined, s.ownership.ZAU.Low)
@@ -255,7 +228,6 @@ func (s *Styler) colorZAUSectors(raw FeatureCollection, level string) coloredFea
 		fillByName[feature.Properties.Name] = color
 	}
 
-	// Corridor sectors inherit the blend of their two parent sectors' colors.
 	blend := func(target, a, b string) {
 		colorA, okA := fillByName[a]
 
@@ -351,7 +323,6 @@ func colorNeighbor(
 	return colored
 }
 
-// owner returns the controlling position of a ZAU sector feature.
 func (s *Styler) owner(feature Feature) Owner {
 	level := feature.Properties.Level
 
@@ -363,10 +334,6 @@ func (s *Styler) owner(feature Feature) Owner {
 	return Owner{ID: string(position.ID), Name: position.Name}
 }
 
-// corridorSectors returns both sectors of a co-owned corridor together with
-// their owners and colors, reporting false when the corridor is not split:
-// a sector is missing, a sector is unowned, or both sectors have the same
-// color.
 func (s *Styler) corridorSectors(
 	level string, first, second string,
 ) (coloredFeature, coloredFeature, Owner, Owner, bool) {
@@ -393,7 +360,6 @@ func (s *Styler) corridorSectors(
 	return featureA, featureB, ownerA, ownerB, true
 }
 
-// corridor is a co-owned corridor the UI labels on the map and in the legend.
 type corridor struct {
 	key    string
 	title  string
@@ -401,9 +367,7 @@ type corridor struct {
 	first  string
 	second string
 
-	// rows builds the legend rows from the two owners.
-	rows func(a, b Owner, colorA, colorB string) []LegendSpecialRow
-	// labelLines selects which legend row texts are repeated on the map.
+	rows       func(a, b Owner, colorA, colorB string) []LegendSpecialRow
 	labelLines func(rows []LegendSpecialRow) []string
 }
 
@@ -478,9 +442,8 @@ func allRowTexts(rows []LegendSpecialRow) []string {
 	return lines
 }
 
-// pmmsKubbsRows builds the PMM/KUBBS legend rows. The map label only repeats
-// one side of the split: the high image shows the PMM owner and altitude, the
-// low image the KUBBS owner and altitude.
+// The map label repeats only one side of the split: high shows the PMM owner
+// and altitude, low the KUBBS owner and altitude.
 func pmmKubbsRows(ownerPMM, ownerKUBBS Owner, colorPMM, colorKUBBS string) []LegendSpecialRow {
 	return []LegendSpecialRow{
 		{Text: fmt.Sprintf("%s %s FL200+", ownerPMM.Name, ownerPMM.ID), Color: colorPMM},
@@ -489,9 +452,6 @@ func pmmKubbsRows(ownerPMM, ownerKUBBS Owner, colorPMM, colorKUBBS string) []Leg
 	}
 }
 
-// pmmKubbsSplit describes the PMM/KUBBS split corridor: the high PULLMAN
-// sector and the low KUBBS sector. It reports false unless both sectors exist,
-// both are owned, and their owners differ, matching the UI.
 type pmmKubbsSplit struct {
 	pmm        Owner
 	kubbs      Owner
@@ -552,8 +512,6 @@ func lineFeatures(fc FeatureCollection) []StyledLine {
 	return lines
 }
 
-// legend builds the legend sections for a level, in the same order and with
-// the same labels the web UI shows.
 func (s *Styler) legend(level string) []LegendGroup {
 	groups := make([]LegendGroup, 0, len(NeighborCenters)+1)
 
@@ -624,8 +582,6 @@ func (s *Styler) legendGroup(
 	return LegendGroup{Title: strings.ToUpper(center), Items: items}
 }
 
-// specialLegend lists the co-owned corridor sections the UI shows under the
-// ZAU legend group.
 func (s *Styler) specialLegend(level string) []LegendSpecialItem {
 	items := make([]LegendSpecialItem, 0, 4)
 
@@ -662,7 +618,6 @@ func corridorsFor(level string) []corridor {
 	return highCorridors
 }
 
-// labels lists the corridor text labels drawn directly on the map.
 func (s *Styler) labels(level string) []MapLabel {
 	labels := make([]MapLabel, 0, 4)
 

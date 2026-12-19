@@ -55,7 +55,6 @@ func TestIdentifierUnmarshal(t *testing.T) {
 
 	geojson, ownership := loadFixtures(t)
 
-	// Geojson sector ids are numbers while border ids are strings.
 	sector := geojson.Sectors.High.Features[0]
 	if sector.Properties.ID != "25" {
 		t.Fatalf("sector id = %q, want 25", sector.Properties.ID)
@@ -79,8 +78,6 @@ func TestBuildColorsMatchWebUI(t *testing.T) {
 	high := styler.Build(LevelHigh)
 	low := styler.Build(LevelLow)
 
-	// These colors were captured from the SplitMap.vue logic running against the
-	// same payloads; see the reference implementation checked into this test.
 	for _, want := range []struct {
 		level  string
 		styled StyledMap
@@ -149,8 +146,6 @@ func TestBuildSplitsCorridorsWhenOwnersDiffer(t *testing.T) {
 
 	geojson, ownership := loadFixtures(t)
 
-	// Hand the low sectors to a second position so the co-owned corridors have
-	// two different owners and get labelled.
 	ownership.Ownership.ZAU.Low["26"] = "44"
 	ownership.Ownership.ZAU.Low["51"] = "44"
 
@@ -217,10 +212,6 @@ func TestProjectionIsUndistorted(t *testing.T) {
 		t.Fatalf("south of origin should be lower on canvas: %v <= %v", southY, originY)
 	}
 
-	// A degree of latitude and a degree of longitude must not be scaled the
-	// same way (a naive plate carree fit would), so check the aspect: at this
-	// latitude a degree of longitude is shorter on the ground than a degree of
-	// latitude, and Mercator stretches both equally only in projected space.
 	lonSpan := abs(eastX - originX)
 
 	latSpan := abs(southY - originY)

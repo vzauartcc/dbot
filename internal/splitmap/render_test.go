@@ -54,15 +54,9 @@ func TestRenderGolden(t *testing.T) {
 	}
 }
 
-// TestBusySplit exercises the co-owned corridor paths: with several positions
-// holding sectors, the corridor legends and map labels must appear and the
-// PMM/KUBBS border must be enabled.
 func TestBusySplit(t *testing.T) {
 	geojson, ownership := loadFixtures(t)
 
-	// Spread ownership so COTON/IOWA CITY (high) and PEOTONE/PLANO (low) end up
-	// with different owners; PULLMAN stays on the default position while KUBBS
-	// moves, which triggers the PMM/KUBBS split.
 	ownership.Ownership.ZAU.High["75"] = "44" // COTON -> EON
 	ownership.Ownership.ZAU.High["94"] = "46" // IOWA CITY -> BVT
 	ownership.Ownership.ZAU.Low["26"] = "44"  // KUBBS

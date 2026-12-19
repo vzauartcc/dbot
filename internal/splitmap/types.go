@@ -1,8 +1,3 @@
-// Package splitmap renders the ZAU high/low altitude sector split as images.
-//
-// The styling logic is a port of ui/src/components/split/SplitMap.vue so the
-// generated maps match the web UI: same palettes, same corridor color blends,
-// same legend grouping and the same special corridor labels.
 package splitmap
 
 import (
@@ -11,9 +6,8 @@ import (
 	"fmt"
 )
 
-// Identifier is a sector id that the API emits either as a JSON string or as a
-// JSON number depending on the endpoint. It always normalizes to a string
-// without surrounding quotes.
+// Identifier accepts an id encoded as a JSON string or as a JSON number: the
+// split endpoints disagree, sectors use numbers and borders strings.
 type Identifier string
 
 func (id *Identifier) UnmarshalJSON(data []byte) error {
@@ -49,26 +43,19 @@ func (id *Identifier) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Point is a WGS84 coordinate. GeoJSON uses lon/lat order, while label anchors
-// from the API use lat/lng order; both are converted at parse time.
 type Point struct {
 	Lon float64
 	Lat float64
 }
 
-// Polygon is a list of rings; ring 0 is the outer ring, any further rings are
-// holes.
 type Polygon [][]Point
 
-// Geometry is a decoded GeoJSON geometry. Only the geometry types the split
-// endpoints actually emit are supported.
 type Geometry struct {
 	Type     string
 	Polygons []Polygon
 	Line     []Point
 }
 
-// UnmarshalJSON decodes a GeoJSON geometry object.
 func (g *Geometry) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		Type        string          `json:"type"`
@@ -83,7 +70,6 @@ func (g *Geometry) UnmarshalJSON(data []byte) error {
 	g.Type = raw.Type
 
 	switch raw.Type {
-	// Only the geometry types the split endpoints emit are decoded.
 	case "Polygon":
 		var rings [][][]float64
 
@@ -155,9 +141,6 @@ func coordsToPoints(data json.RawMessage) ([]Point, error) {
 	return points, nil
 }
 
-// Properties are the feature properties the split endpoints attach to sectors
-// and borders. Sector ids and border types live on different endpoints, so
-// unused fields stay zero.
 type Properties struct {
 	ID          Identifier `json:"id"`
 	Name        string     `json:"name"`
@@ -168,30 +151,17 @@ type Properties struct {
 	LabelAnchor []float64  `json:"labelAnchor"`
 }
 
-// Anchor returns the label anchor as a Point, or false when the feature has no
-// anchor. The API encodes anchors as [lat, lng].
-func (p Properties) Anchor() (Point, bool) {
-	if len(p.LabelAnchor) < 2 {
-		return Point{}, false
-	}
-
-	return Point{Lon: p.LabelAnchor[1], Lat: p.LabelAnchor[0]}, true
-}
-
-// Feature is a GeoJSON feature.
 type Feature struct {
 	Type       string     `json:"type"`
 	Properties Properties `json:"properties"`
 	Geometry   Geometry   `json:"geometry"`
 }
 
-// FeatureCollection is a GeoJSON feature collection.
 type FeatureCollection struct {
 	Type     string    `json:"type"`
 	Features []Feature `json:"features"`
 }
 
-// ByName returns the first feature with the given name.
 func (fc FeatureCollection) ByName(name string) (*Feature, bool) {
 	for i := range fc.Features {
 		if fc.Features[i].Properties.Name == name {
@@ -202,13 +172,11 @@ func (fc FeatureCollection) ByName(name string) (*Feature, bool) {
 	return nil, false
 }
 
-// LevelCollections is a high/low pair of feature collections.
 type LevelCollections struct {
 	High FeatureCollection `json:"high"`
 	Low  FeatureCollection `json:"low"`
 }
 
-// Level returns the collection for a level name ("high" or "low").
 func (lc LevelCollections) Level(level string) FeatureCollection {
 	if level == LevelLow {
 		return lc.Low
@@ -217,7 +185,6 @@ func (lc LevelCollections) Level(level string) FeatureCollection {
 	return lc.High
 }
 
-// GeojsonResponse is the payload of GET /split/geojson.
 type GeojsonResponse struct {
 	Borders map[string]FeatureCollection `json:"borders"`
 	Sectors LevelCollections             `json:"sectors"`
@@ -227,13 +194,11 @@ type GeojsonResponse struct {
 	ZKC     LevelCollections             `json:"zkc"`
 }
 
-// OwnershipLevels is the sector-id to position-id map for one altitude level.
 type OwnershipLevels struct {
 	High map[string]string `json:"high"`
 	Low  map[string]string `json:"low"`
 }
 
-// Ownership maps every facility's sector ids to the owning position id.
 type Ownership struct {
 	ZAU OwnershipLevels   `json:"zau"`
 	ZMP map[string]string `json:"zmp"`
@@ -242,8 +207,6 @@ type Ownership struct {
 	ZKC map[string]string `json:"zkc"`
 }
 
-// Center returns the ownership map for a neighbor center, or nil when the
-// center has no active split.
 func (o Ownership) Center(center string) map[string]string {
 	switch center {
 	case "zmp":
@@ -259,16 +222,12 @@ func (o Ownership) Center(center string) map[string]string {
 	return nil
 }
 
-// Position is a controllable position (sector) with its callsign id, name and
-// radio frequency.
 type Position struct {
 	ID        Identifier `json:"id"`
 	Name      string     `json:"name"`
 	Frequency string     `json:"frequency"`
 }
 
-// Neighbor returns the sector collections for a neighbor center, or an empty
-// collection pair when the center is unknown.
 func (g GeojsonResponse) Neighbor(center string) LevelCollections {
 	switch center {
 	case "zmp":
@@ -284,7 +243,6 @@ func (g GeojsonResponse) Neighbor(center string) LevelCollections {
 	return LevelCollections{}
 }
 
-// Positions lists the controllable positions per facility.
 type Positions struct {
 	ZAU []Position `json:"zau"`
 	ZMP []Position `json:"zmp"`
@@ -293,7 +251,6 @@ type Positions struct {
 	ZKC []Position `json:"zkc"`
 }
 
-// Center returns the positions for a center.
 func (p Positions) Center(center string) []Position {
 	switch center {
 	case "zau":
@@ -311,13 +268,11 @@ func (p Positions) Center(center string) []Position {
 	return nil
 }
 
-// OwnershipResponse is the payload of GET /split/ownership.
 type OwnershipResponse struct {
 	Positions Positions `json:"positions"`
 	Ownership Ownership `json:"ownership"`
 }
 
-// ParseGeojson decodes a GET /split/geojson response body.
 func ParseGeojson(data []byte) (GeojsonResponse, error) {
 	var resp GeojsonResponse
 
@@ -329,7 +284,6 @@ func ParseGeojson(data []byte) (GeojsonResponse, error) {
 	return resp, nil
 }
 
-// ParseOwnership decodes a GET /split/ownership response body.
 func ParseOwnership(data []byte) (OwnershipResponse, error) {
 	var resp OwnershipResponse
 

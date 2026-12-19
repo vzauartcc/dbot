@@ -9,15 +9,12 @@ import (
 	"golang.org/x/image/vector"
 )
 
-// stroke rasterizes thick lines as filled quads. The x/image/vector rasterizer
-// only fills paths with the non-zero winding rule, so outlines cannot be drawn
-// with a pen: instead every segment becomes a quad (a rectangle for the common
-// two point case) that is filled.
+// pen fills thick lines as quads; x/image/vector only fills paths, it cannot
+// stroke them.
 type pen struct {
 	img *image.RGBA
 }
 
-// strokePolyline draws a connected series of segments.
 func (p pen) polyline(points [][2]float64, weight float64, stroke color.RGBA) {
 	if len(points) < 2 {
 		return
@@ -29,7 +26,6 @@ func (p pen) polyline(points [][2]float64, weight float64, stroke color.RGBA) {
 		p.segment(points[i], points[i+1], half, stroke)
 	}
 
-	// Round off the joints so sharp turns do not show as notches.
 	if weight > 1 {
 		for i := 1; i+1 < len(points); i++ {
 			p.disc(points[i], half, stroke)
@@ -37,7 +33,6 @@ func (p pen) polyline(points [][2]float64, weight float64, stroke color.RGBA) {
 	}
 }
 
-// segment draws a single stroke segment between two pixel points.
 func (p pen) segment(from, target [2]float64, half float64, stroke color.RGBA) {
 	deltaX := target[0] - from[0]
 
@@ -62,7 +57,6 @@ func (p pen) segment(from, target [2]float64, half float64, stroke color.RGBA) {
 	p.fillQuad(quad, stroke)
 }
 
-// disc fills a small circle, used for polyline joints.
 func (p pen) disc(center [2]float64, radius float64, stroke color.RGBA) {
 	if radius <= 0 {
 		return
@@ -91,7 +85,6 @@ func (p pen) disc(center [2]float64, radius float64, stroke color.RGBA) {
 	path.Draw(p.img, bounds, image.NewUniform(stroke), image.Point{})
 }
 
-// fillQuad fills a convex polygon described by interleaved x/y pairs.
 func (p pen) fillQuad(quad [8]float32, stroke color.RGBA) {
 	bounds := p.img.Bounds()
 	path := vector.NewRasterizer(bounds.Dx(), bounds.Dy())
@@ -105,7 +98,6 @@ func (p pen) fillQuad(quad [8]float32, stroke color.RGBA) {
 	path.Draw(p.img, bounds, image.NewUniform(stroke), image.Point{})
 }
 
-// cross is a tiny plus shaped mark used to stroke a rectangle outline.
 func (p pen) rect(rect image.Rectangle, stroke color.RGBA) {
 	uniform := image.NewUniform(stroke)
 

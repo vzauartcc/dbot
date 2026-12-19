@@ -1,12 +1,3 @@
-// Command splitmap-render renders the ZAU high/low sector split to PNG files
-// without running dbot or talking to Discord. It reads the split API payloads
-// either from local JSON files or straight from a ZAU API instance, so the
-// renderer can be verified on real data.
-//
-// Usage:
-//
-//	go run ./cmd/splitmap-render -geojson testdata/geojson.json -ownership testdata/ownership.json -out out
-//	go run ./cmd/splitmap-render -api https://api.zauartcc.org -api-key "$ZAU_API_KEY" -out out
 package main
 
 import (

@@ -19,27 +19,18 @@ import (
 	"golang.org/x/image/vector"
 )
 
-// Default image size, matching the 16:9 aspect ratio of the web map.
 const (
 	DefaultWidth  = 1600
 	DefaultHeight = 900
 )
 
-// Options controls how a map image is rendered.
 type Options struct {
-	// Width and Height are the base image size in pixels. The image grows
-	// taller when the legend does not fit.
-	Width  int
-	Height int
-	// ShowCorridorLabels draws the co-owned corridor text labels on the map.
+	Width              int
+	Height             int
 	ShowCorridorLabels bool
-	// ShowCorridorLegend draws the corridor sections inside the legend panel.
-	// The web UI hides them on wide viewports because the same text is drawn
-	// on the map instead.
 	ShowCorridorLegend bool
 }
 
-// DefaultOptions returns the standard render options.
 func DefaultOptions() Options {
 	return Options{
 		Width:              DefaultWidth,
@@ -48,7 +39,6 @@ func DefaultOptions() Options {
 	}
 }
 
-// Stroke weights ported from the Leaflet layer options.
 const (
 	borderZAUWeight      = 3
 	borderNeighborWeight = 2
@@ -57,15 +47,11 @@ const (
 )
 
 var (
-	// landFill is the background color of the map canvas.
-	landFill = color.RGBA{R: 0xf8, G: 0xf8, B: 0xf8, A: 0xff}
-	// sectorStroke is the outline color of individual sectors.
+	landFill     = color.RGBA{R: 0xf8, G: 0xf8, B: 0xf8, A: 0xff}
 	sectorStroke = color.RGBA{R: 0x3f, G: 0x3f, B: 0x3f, A: 0xff}
-	// borderColor is the outline color of the ZAU and neighbor border layers.
-	borderColor = color.RGBA{R: 0x00, G: 0x00, B: 0x00, A: 0xff}
+	borderColor  = color.RGBA{R: 0x00, G: 0x00, B: 0x00, A: 0xff}
 )
 
-// Render draws one styled map image.
 func Render(styled StyledMap, opts Options) image.Image {
 	width := opts.Width
 	if width <= 0 {
@@ -107,14 +93,11 @@ func Render(styled StyledMap, opts Options) image.Image {
 	return img
 }
 
-// Level titles shown in the bottom left badge. The altitude band comes from the
-// ZAU high/low stratum definition.
 const (
 	HighLevelTitle = "FL240+"
 	LowLevelTitle  = "SFC - FL230"
 )
 
-// levelTitle maps a level name to its badge text.
 func levelTitle(level string) string {
 	if level == LevelLow {
 		return LowLevelTitle
@@ -123,9 +106,6 @@ func levelTitle(level string) string {
 	return HighLevelTitle
 }
 
-// levelTitleText draws the stratum title in the bottom left corner so a single
-// image can be identified on its own. The text sits straight on the map with a
-// white halo, matching the corridor labels.
 func (c *canvas) levelTitleText(title string, height int) {
 	face := newFace(boldFont, levelTitleTextSize)
 
@@ -135,7 +115,6 @@ func (c *canvas) levelTitleText(title string, height int) {
 	halo := color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
 	ink := color.RGBA{R: 0x1f, G: 0x1f, B: 0x1f, A: 0xff}
 
-	// A two pixel halo keeps the text readable over any sector color.
 	for _, offset := range [][2]float64{
 		{-2, 0}, {2, 0}, {0, -2}, {0, 2},
 		{-1.5, -1.5}, {1.5, -1.5}, {-1.5, 1.5}, {1.5, 1.5},
@@ -146,7 +125,6 @@ func (c *canvas) levelTitleText(title string, height int) {
 	drawText(c.img, face, title, left, baseline, ink)
 }
 
-// RenderBytes draws one map image and encodes it as PNG.
 func RenderBytes(styled StyledMap, opts Options) ([]byte, error) {
 	buf := new(bytes.Buffer)
 
@@ -158,7 +136,6 @@ func RenderBytes(styled StyledMap, opts Options) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// canvas carries the image plus the reusable rasterizer and font faces.
 type canvas struct {
 	img *image.RGBA
 	pen pen
@@ -178,7 +155,6 @@ func newCanvas(img *image.RGBA) *canvas {
 	}
 }
 
-// project converts a series of geographic points to pixel coordinates.
 func project(projection Projection, points []Point) [][2]float64 {
 	out := make([][2]float64, 0, len(points))
 	for _, point := range points {
@@ -190,8 +166,7 @@ func project(projection Projection, points []Point) [][2]float64 {
 	return out
 }
 
-// fillPolygon fills a projected polygon. Rings keep their original winding so
-// the non-zero fill rule punches holes where a ring is wound the other way.
+// fillPolygon keeps each ring's winding so the non-zero fill rule punches holes.
 func (c *canvas) fillPolygon(projection Projection, polygon Polygon, fill color.RGBA) {
 	bounds := c.img.Bounds()
 	path := vector.NewRasterizer(bounds.Dx(), bounds.Dy())
@@ -264,7 +239,6 @@ func (c *canvas) borders(projection Projection, borders []StyledLine) {
 	}
 }
 
-// dashed draws a dashed polyline with the Leaflet dash length.
 func (c *canvas) dashed(pixels [][2]float64, weight float64, stroke color.RGBA) {
 	if len(pixels) < 2 {
 		return
@@ -309,8 +283,6 @@ func (c *canvas) dashed(pixels [][2]float64, weight float64, stroke color.RGBA) 
 	}
 }
 
-// --- text -------------------------------------------------------------------
-
 const (
 	mapLabelTextSize   = 11
 	mapLabelLineHeight = 13
@@ -345,12 +317,10 @@ func newFace(f *sfnt.Font, size float64) font.Face {
 	return face
 }
 
-// textWidth measures text in pixels.
 func textWidth(face font.Face, text string) float64 {
 	return float64(font.MeasureString(face, text)) / 64
 }
 
-// drawText draws text with its baseline at (x, baselineY).
 func drawText(
 	img *image.RGBA,
 	face font.Face,
@@ -369,8 +339,6 @@ func drawText(
 	}
 	drawer.DrawString(text)
 }
-
-// --- overlays ---------------------------------------------------------------
 
 func (c *canvas) mapLabels(projection Projection, labels []MapLabel) {
 	halo := color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
@@ -397,7 +365,6 @@ func (c *canvas) mapLabels(projection Projection, labels []MapLabel) {
 			baseline := top + mapLabelLineHeight*float64(i) + float64(mapLabelTextSize)
 			left := centerX - width/2
 
-			// Halo keeps the label readable on top of any sector color.
 			drawText(c.img, c.labelFace, line, left+1, baseline+1, halo)
 			drawText(c.img, c.labelFace, line, left-1, baseline+1, halo)
 			drawText(c.img, c.labelFace, line, left+1, baseline-1, halo)
@@ -406,8 +373,6 @@ func (c *canvas) mapLabels(projection Projection, labels []MapLabel) {
 		}
 	}
 }
-
-// --- legend -----------------------------------------------------------------
 
 const (
 	legendMargin      = 12
@@ -444,9 +409,6 @@ type legendLayout struct {
 	height float64
 }
 
-// layoutLegend computes the legend panel size. Corridor sections are included
-// only when requested: the web UI hides them on wide viewports because the same
-// text is drawn on the map.
 func layoutLegend(groups []LegendGroup, includeSpecial bool) legendLayout {
 	layout := legendLayout{height: 2 * legendPadding}
 	rowFace := newFace(regularFont, legendTextSize)
@@ -519,8 +481,6 @@ func (c *canvas) legend(layout legendLayout, originX, originY int) {
 		originY+int(math.Ceil(layout.height)),
 	)
 
-	// The web UI paints the legend over the map with a translucent white panel,
-	// so blend it against the existing pixels instead of overwriting them.
 	blendRect(c.img, panel, color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xeb})
 	c.pen.rect(panel, color.RGBA{R: 0x00, G: 0x00, B: 0x00, A: 0x40})
 
@@ -561,9 +521,8 @@ func (c *canvas) legend(layout legendLayout, originX, originY int) {
 	}
 }
 
-// blendRect alpha blends a translucent color over a rectangle. image/draw's
-// Over operator on an *image.RGBA destination does not premultiply a uniform
-// source color the way the caller expects, so the blend is done per pixel.
+// blendRect blends per pixel: image/draw's Over operator does not premultiply a
+// uniform source colour onto an RGBA destination.
 func blendRect(img *image.RGBA, rect image.Rectangle, overlay color.RGBA) {
 	rect = rect.Intersect(img.Bounds())
 	alpha := float64(overlay.A) / 255
@@ -579,8 +538,6 @@ func blendRect(img *image.RGBA, rect image.Rectangle, overlay color.RGBA) {
 		}
 	}
 }
-
-// --- color ------------------------------------------------------------------
 
 func parseColor(hex string) (color.RGBA, bool) {
 	channels, ok := parseHexColor(hex)
