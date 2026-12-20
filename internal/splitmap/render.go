@@ -168,10 +168,8 @@ func project(projection Projection, points []Point) [][2]float64 {
 	return out
 }
 
-// fillPolygon keeps each ring's winding so the non-zero fill rule punches holes.
-func (c *canvas) fillPolygon(projection Projection, polygon Polygon, fill color.RGBA) {
-	c.pen.begin()
-
+// Rings keep their winding so the non-zero fill rule punches holes.
+func (c *canvas) addPolygon(projection Projection, polygon Polygon) bool {
 	rings := 0
 
 	for _, ring := range polygon {
@@ -195,31 +193,64 @@ func (c *canvas) fillPolygon(projection Projection, polygon Polygon, fill color.
 		rings++
 	}
 
-	if rings == 0 {
-		return
-	}
-
-	c.pen.path.Draw(c.img, c.img.Bounds(), image.NewUniform(fill), image.Point{})
+	return rings > 0
 }
 
 func (c *canvas) regions(projection Projection, regions []StyledRegion) {
+	byFill := make(map[color.RGBA][]StyledRegion, len(regions))
+	order := make([]color.RGBA, 0, len(regions))
+
 	for _, region := range regions {
 		fill, ok := parseColor(region.Fill)
 		if !ok {
 			fill = mustParseColor(UnassignedColor)
 		}
 
-		for _, polygon := range region.Polygons {
-			c.fillPolygon(projection, polygon, fill)
+		if _, seen := byFill[fill]; !seen {
+			order = append(order, fill)
+		}
 
+		byFill[fill] = append(byFill[fill], region)
+	}
+
+	for _, fill := range order {
+		c.pen.reset()
+
+		added := false
+
+		for _, region := range byFill[fill] {
+			for _, polygon := range region.Polygons {
+				if c.addPolygon(projection, polygon) {
+					added = true
+				}
+			}
+		}
+
+		if added {
+			c.pen.draw(fill)
+		}
+	}
+
+	c.pen.reset()
+
+	stroked := false
+
+	for _, region := range regions {
+		for _, polygon := range region.Polygons {
 			for _, ring := range polygon {
 				if len(ring) < 2 {
 					continue
 				}
 
-				c.pen.polyline(project(projection, ring), 1, sectorStroke)
+				c.pen.addPolyline(project(projection, ring), 1)
+
+				stroked = true
 			}
 		}
+	}
+
+	if stroked {
+		c.pen.draw(sectorStroke)
 	}
 }
 
@@ -228,22 +259,34 @@ func (c *canvas) borders(projection Projection, borders []StyledLine) {
 		pixels := project(projection, border.Points)
 
 		switch border.BorderType {
-		case "ZAU":
-			c.pen.polyline(pixels, borderZAUWeight, borderColor)
-		case "Neighbor":
-			c.pen.polyline(pixels, borderNeighborWeight, borderColor)
+		case "ZAU", "Neighbor":
+			c.pen.reset()
+			c.pen.addPolyline(pixels, borderWeight(border.BorderType))
+			c.pen.draw(borderColor)
 		case "InteriorBoundary":
 			c.dashed(pixels, borderInteriorWeight, sectorStroke)
 		default:
-			c.pen.polyline(pixels, borderInteriorWeight, sectorStroke)
+			c.pen.reset()
+			c.pen.addPolyline(pixels, borderInteriorWeight)
+			c.pen.draw(sectorStroke)
 		}
 	}
+}
+
+func borderWeight(borderType string) float64 {
+	if borderType == "ZAU" {
+		return borderZAUWeight
+	}
+
+	return borderNeighborWeight
 }
 
 func (c *canvas) dashed(pixels [][2]float64, weight float64, stroke color.RGBA) {
 	if len(pixels) < 2 {
 		return
 	}
+
+	c.pen.reset()
 
 	half := weight / 2
 	drawing := true
@@ -269,7 +312,7 @@ func (c *canvas) dashed(pixels [][2]float64, weight float64, stroke color.RGBA) 
 			next := [2]float64{start[0] + unitX*step, start[1] + unitY*step}
 
 			if drawing {
-				c.pen.segment(start, next, half, stroke)
+				c.pen.addSegment(start, next, half)
 			}
 
 			start = next
@@ -282,6 +325,8 @@ func (c *canvas) dashed(pixels [][2]float64, weight float64, stroke color.RGBA) 
 			}
 		}
 	}
+
+	c.pen.draw(stroke)
 }
 
 const (

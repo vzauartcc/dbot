@@ -9,18 +9,22 @@ import (
 	"golang.org/x/image/vector"
 )
 
-// pen fills thick lines as quads; x/image/vector only fills paths, it cannot
-// stroke them.
+// pen accumulates stroke geometry into a single path and flushes it in one
+// Draw call; each Draw scans the whole image, so batching matters.
 type pen struct {
 	img  *image.RGBA
 	path *vector.Rasterizer
 }
 
-func (p pen) begin() {
+func (p pen) reset() {
 	p.path.Reset(p.img.Bounds().Dx(), p.img.Bounds().Dy())
 }
 
-func (p pen) polyline(points [][2]float64, weight float64, stroke color.RGBA) {
+func (p pen) draw(stroke color.RGBA) {
+	p.path.Draw(p.img, p.img.Bounds(), image.NewUniform(stroke), image.Point{})
+}
+
+func (p pen) addPolyline(points [][2]float64, weight float64) {
 	if len(points) < 2 {
 		return
 	}
@@ -28,17 +32,17 @@ func (p pen) polyline(points [][2]float64, weight float64, stroke color.RGBA) {
 	half := math.Max(weight/2, 0.5)
 
 	for i := 0; i+1 < len(points); i++ {
-		p.segment(points[i], points[i+1], half, stroke)
+		p.addSegment(points[i], points[i+1], half)
 	}
 
 	if weight > 1 {
 		for i := 1; i+1 < len(points); i++ {
-			p.disc(points[i], half, stroke)
+			p.addDisc(points[i], half)
 		}
 	}
 }
 
-func (p pen) segment(from, target [2]float64, half float64, stroke color.RGBA) {
+func (p pen) addSegment(from, target [2]float64, half float64) {
 	deltaX := target[0] - from[0]
 
 	deltaY := target[1] - from[1]
@@ -52,24 +56,20 @@ func (p pen) segment(from, target [2]float64, half float64, stroke color.RGBA) {
 
 	normalY := deltaX / length * half
 
-	quad := [8]float32{
+	p.addQuad([8]float32{
 		float32(from[0] + normalX), float32(from[1] + normalY),
 		float32(target[0] + normalX), float32(target[1] + normalY),
 		float32(target[0] - normalX), float32(target[1] - normalY),
 		float32(from[0] - normalX), float32(from[1] - normalY),
-	}
-
-	p.fillQuad(quad, stroke)
+	})
 }
 
-func (p pen) disc(center [2]float64, radius float64, stroke color.RGBA) {
+func (p pen) addDisc(center [2]float64, radius float64) {
 	if radius <= 0 {
 		return
 	}
 
 	const segments = 12
-
-	p.begin()
 
 	for i := 0; i <= segments; i++ {
 		angle := 2 * math.Pi * float64(i) / segments
@@ -86,19 +86,14 @@ func (p pen) disc(center [2]float64, radius float64, stroke color.RGBA) {
 	}
 
 	p.path.ClosePath()
-	p.path.Draw(p.img, p.img.Bounds(), image.NewUniform(stroke), image.Point{})
 }
 
-func (p pen) fillQuad(quad [8]float32, stroke color.RGBA) {
-	p.begin()
-
+func (p pen) addQuad(quad [8]float32) {
 	p.path.MoveTo(quad[0], quad[1])
 	p.path.LineTo(quad[2], quad[3])
 	p.path.LineTo(quad[4], quad[5])
 	p.path.LineTo(quad[6], quad[7])
 	p.path.ClosePath()
-
-	p.path.Draw(p.img, p.img.Bounds(), image.NewUniform(stroke), image.Point{})
 }
 
 func (p pen) rect(rect image.Rectangle, stroke color.RGBA) {
