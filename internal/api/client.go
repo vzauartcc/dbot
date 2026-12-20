@@ -173,6 +173,14 @@ func (c *Client) GetStaff(ctx context.Context) (models.Staff, error) {
 	return generateRequest[models.Staff](ctx, "GET", "/controller/staff", nil)
 }
 
+func (c *Client) GetSplitGeojson(ctx context.Context) (models.SplitGeojson, error) {
+	return generateRequest[models.SplitGeojson](ctx, "GET", "/split/geojson", nil)
+}
+
+func (c *Client) GetSplitOwnership(ctx context.Context) (models.SplitOwnership, error) {
+	return generateRequest[models.SplitOwnership](ctx, "GET", "/split/ownership", nil)
+}
+
 func (c *Client) GetConfig(ctx context.Context, guildID string) (models.Config, error) {
 	return generateRequest[models.Config](ctx, "GET", "/discord/bot/config/"+guildID, nil)
 }
