@@ -239,29 +239,29 @@ func abs(v float64) float64 {
 	return v
 }
 
-func loadFixtures(t *testing.T) (GeojsonResponse, OwnershipResponse) {
-	t.Helper()
+func loadFixtures(tb testing.TB) (GeojsonResponse, OwnershipResponse) {
+	tb.Helper()
 
 	dir := "testdata"
 
 	geojsonData, err := os.ReadFile(filepath.Join(dir, "geojson.json"))
 	if err != nil {
-		t.Fatalf("read geojson fixture: %v", err)
+		tb.Fatalf("read geojson fixture: %v", err)
 	}
 
 	ownershipData, err := os.ReadFile(filepath.Join(dir, "ownership.json"))
 	if err != nil {
-		t.Fatalf("read ownership fixture: %v", err)
+		tb.Fatalf("read ownership fixture: %v", err)
 	}
 
 	geojson, err := ParseGeojson(geojsonData)
 	if err != nil {
-		t.Fatalf("parse geojson fixture: %v", err)
+		tb.Fatalf("parse geojson fixture: %v", err)
 	}
 
 	ownership, err := ParseOwnership(ownershipData)
 	if err != nil {
-		t.Fatalf("parse ownership fixture: %v", err)
+		tb.Fatalf("parse ownership fixture: %v", err)
 	}
 
 	return geojson, ownership

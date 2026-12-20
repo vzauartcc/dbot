@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	DefaultWidth  = 1600
-	DefaultHeight = 900
+	DefaultWidth  = 1280
+	DefaultHeight = 720
 )
 
 type Options struct {
@@ -168,10 +168,8 @@ func project(projection Projection, points []Point) [][2]float64 {
 	return out
 }
 
-// fillPolygon keeps each ring's winding so the non-zero fill rule punches holes.
-func (c *canvas) fillPolygon(projection Projection, polygon Polygon, fill color.RGBA) {
-	c.pen.begin()
-
+// Rings keep their winding so the non-zero fill rule punches holes.
+func (c *canvas) addPolygon(projection Projection, polygon Polygon) bool {
 	rings := 0
 
 	for _, ring := range polygon {
@@ -195,93 +193,157 @@ func (c *canvas) fillPolygon(projection Projection, polygon Polygon, fill color.
 		rings++
 	}
 
-	if rings == 0 {
-		return
-	}
-
-	c.pen.path.Draw(c.img, c.img.Bounds(), image.NewUniform(fill), image.Point{})
+	return rings > 0
 }
 
 func (c *canvas) regions(projection Projection, regions []StyledRegion) {
+	byFill := make(map[color.RGBA][]StyledRegion, len(regions))
+	order := make([]color.RGBA, 0, len(regions))
+
 	for _, region := range regions {
 		fill, ok := parseColor(region.Fill)
 		if !ok {
 			fill = mustParseColor(UnassignedColor)
 		}
 
-		for _, polygon := range region.Polygons {
-			c.fillPolygon(projection, polygon, fill)
+		if _, seen := byFill[fill]; !seen {
+			order = append(order, fill)
+		}
 
+		byFill[fill] = append(byFill[fill], region)
+	}
+
+	for _, fill := range order {
+		c.pen.reset()
+
+		added := false
+
+		for _, region := range byFill[fill] {
+			for _, polygon := range region.Polygons {
+				if c.addPolygon(projection, polygon) {
+					added = true
+				}
+			}
+		}
+
+		if added {
+			c.pen.draw(fill)
+		}
+	}
+
+	c.pen.reset()
+
+	stroked := false
+
+	for _, region := range regions {
+		for _, polygon := range region.Polygons {
 			for _, ring := range polygon {
 				if len(ring) < 2 {
 					continue
 				}
 
-				c.pen.polyline(project(projection, ring), 1, sectorStroke)
+				c.pen.addPolyline(project(projection, ring), 1)
+
+				stroked = true
 			}
 		}
 	}
+
+	if stroked {
+		c.pen.draw(sectorStroke)
+	}
 }
 
+// borders batches every edge that shares a stroke colour and weight into one
+// Draw call, since each Draw scans the whole image.
 func (c *canvas) borders(projection Projection, borders []StyledLine) {
+	zau := make([][][2]float64, 0, len(borders))
+	neighbor := make([][][2]float64, 0, len(borders))
+	interior := make([][][2]float64, 0, len(borders))
+
 	for _, border := range borders {
 		pixels := project(projection, border.Points)
 
 		switch border.BorderType {
 		case "ZAU":
-			c.pen.polyline(pixels, borderZAUWeight, borderColor)
+			zau = append(zau, pixels)
 		case "Neighbor":
-			c.pen.polyline(pixels, borderNeighborWeight, borderColor)
+			neighbor = append(neighbor, pixels)
 		case "InteriorBoundary":
-			c.dashed(pixels, borderInteriorWeight, sectorStroke)
+			interior = append(interior, pixels)
 		default:
-			c.pen.polyline(pixels, borderInteriorWeight, sectorStroke)
+			neighbor = append(neighbor, pixels)
 		}
 	}
+
+	drawBorders := func(lines [][][2]float64, weight float64, stroke color.RGBA) {
+		if len(lines) == 0 {
+			return
+		}
+
+		c.pen.reset()
+
+		for _, pixels := range lines {
+			c.pen.addPolyline(pixels, weight)
+		}
+
+		c.pen.draw(stroke)
+	}
+
+	drawBorders(zau, borderZAUWeight, borderColor)
+	drawBorders(neighbor, borderNeighborWeight, borderColor)
+	c.dashedBorders(interior, borderInteriorWeight, sectorStroke)
 }
 
-func (c *canvas) dashed(pixels [][2]float64, weight float64, stroke color.RGBA) {
-	if len(pixels) < 2 {
+func (c *canvas) dashedBorders(lines [][][2]float64, weight float64, stroke color.RGBA) {
+	if len(lines) == 0 {
 		return
 	}
+
+	c.pen.reset()
 
 	half := weight / 2
 	drawing := true
 	remaining := float64(borderDashLength)
 
-	for i := 0; i+1 < len(pixels); i++ {
-		start := pixels[i]
-		end := pixels[i+1]
+	for _, pixels := range lines {
+		for i := 0; i+1 < len(pixels); i++ {
+			start := pixels[i]
+			end := pixels[i+1]
 
-		deltaX := end[0] - start[0]
+			deltaX := end[0] - start[0]
 
-		deltaY := end[1] - start[1]
-		length := math.Hypot(deltaX, deltaY)
+			deltaY := end[1] - start[1]
+			length := math.Hypot(deltaX, deltaY)
 
-		if length == 0 {
-			continue
-		}
-
-		unitX, unitY := deltaX/length, deltaY/length
-
-		for length > 0 {
-			step := math.Min(length, remaining)
-			next := [2]float64{start[0] + unitX*step, start[1] + unitY*step}
-
-			if drawing {
-				c.pen.segment(start, next, half, stroke)
+			if length == 0 {
+				continue
 			}
 
-			start = next
-			length -= step
-			remaining -= step
+			unitX, unitY := deltaX/length, deltaY/length
 
-			if remaining <= 1e-6 {
-				drawing = !drawing
-				remaining = float64(borderDashLength)
+			for length > 0 {
+				step := math.Min(length, remaining)
+				next := [2]float64{start[0] + unitX*step, start[1] + unitY*step}
+
+				if drawing {
+					c.pen.addSegment(start, next, half)
+				}
+
+				start = next
+				length -= step
+				remaining -= step
+
+				if remaining <= 1e-6 {
+					drawing = !drawing
+
+					remaining = float64(borderDashLength)
+				}
 			}
 		}
 	}
+
+	c.pen.draw(stroke)
 }
 
 const (
