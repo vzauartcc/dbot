@@ -146,9 +146,11 @@ type canvas struct {
 }
 
 func newCanvas(img *image.RGBA) *canvas {
+	bounds := img.Bounds()
+
 	return &canvas{
 		img:       img,
-		pen:       pen{img: img},
+		pen:       pen{img: img, path: vector.NewRasterizer(bounds.Dx(), bounds.Dy())},
 		regular12: newFace(regularFont, legendTextSize),
 		bold11:    newFace(boldFont, legendTitleSize),
 		labelFace: newFace(boldFont, mapLabelTextSize),
@@ -168,8 +170,7 @@ func project(projection Projection, points []Point) [][2]float64 {
 
 // fillPolygon keeps each ring's winding so the non-zero fill rule punches holes.
 func (c *canvas) fillPolygon(projection Projection, polygon Polygon, fill color.RGBA) {
-	bounds := c.img.Bounds()
-	path := vector.NewRasterizer(bounds.Dx(), bounds.Dy())
+	c.pen.begin()
 
 	rings := 0
 
@@ -181,15 +182,15 @@ func (c *canvas) fillPolygon(projection Projection, polygon Polygon, fill color.
 		for i, point := range ring {
 			pixelX, pixelY := projection.Pixel(point)
 			if i == 0 {
-				path.MoveTo(float32(pixelX), float32(pixelY))
+				c.pen.path.MoveTo(float32(pixelX), float32(pixelY))
 
 				continue
 			}
 
-			path.LineTo(float32(pixelX), float32(pixelY))
+			c.pen.path.LineTo(float32(pixelX), float32(pixelY))
 		}
 
-		path.ClosePath()
+		c.pen.path.ClosePath()
 
 		rings++
 	}
@@ -198,7 +199,7 @@ func (c *canvas) fillPolygon(projection Projection, polygon Polygon, fill color.
 		return
 	}
 
-	path.Draw(c.img, bounds, image.NewUniform(fill), image.Point{})
+	c.pen.path.Draw(c.img, c.img.Bounds(), image.NewUniform(fill), image.Point{})
 }
 
 func (c *canvas) regions(projection Projection, regions []StyledRegion) {
