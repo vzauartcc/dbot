@@ -12,7 +12,12 @@ import (
 // pen fills thick lines as quads; x/image/vector only fills paths, it cannot
 // stroke them.
 type pen struct {
-	img *image.RGBA
+	img  *image.RGBA
+	path *vector.Rasterizer
+}
+
+func (p pen) begin() {
+	p.path.Reset(p.img.Bounds().Dx(), p.img.Bounds().Dy())
 }
 
 func (p pen) polyline(points [][2]float64, weight float64, stroke color.RGBA) {
@@ -62,10 +67,9 @@ func (p pen) disc(center [2]float64, radius float64, stroke color.RGBA) {
 		return
 	}
 
-	bounds := p.img.Bounds()
-	path := vector.NewRasterizer(bounds.Dx(), bounds.Dy())
-
 	const segments = 12
+
+	p.begin()
 
 	for i := 0; i <= segments; i++ {
 		angle := 2 * math.Pi * float64(i) / segments
@@ -73,29 +77,28 @@ func (p pen) disc(center [2]float64, radius float64, stroke color.RGBA) {
 
 		pixelY := center[1] + radius*math.Sin(angle)
 		if i == 0 {
-			path.MoveTo(float32(pixelX), float32(pixelY))
+			p.path.MoveTo(float32(pixelX), float32(pixelY))
 
 			continue
 		}
 
-		path.LineTo(float32(pixelX), float32(pixelY))
+		p.path.LineTo(float32(pixelX), float32(pixelY))
 	}
 
-	path.ClosePath()
-	path.Draw(p.img, bounds, image.NewUniform(stroke), image.Point{})
+	p.path.ClosePath()
+	p.path.Draw(p.img, p.img.Bounds(), image.NewUniform(stroke), image.Point{})
 }
 
 func (p pen) fillQuad(quad [8]float32, stroke color.RGBA) {
-	bounds := p.img.Bounds()
-	path := vector.NewRasterizer(bounds.Dx(), bounds.Dy())
+	p.begin()
 
-	path.MoveTo(quad[0], quad[1])
-	path.LineTo(quad[2], quad[3])
-	path.LineTo(quad[4], quad[5])
-	path.LineTo(quad[6], quad[7])
-	path.ClosePath()
+	p.path.MoveTo(quad[0], quad[1])
+	p.path.LineTo(quad[2], quad[3])
+	p.path.LineTo(quad[4], quad[5])
+	p.path.LineTo(quad[6], quad[7])
+	p.path.ClosePath()
 
-	path.Draw(p.img, bounds, image.NewUniform(stroke), image.Point{})
+	p.path.Draw(p.img, p.img.Bounds(), image.NewUniform(stroke), image.Point{})
 }
 
 func (p pen) rect(rect image.Rectangle, stroke color.RGBA) {
