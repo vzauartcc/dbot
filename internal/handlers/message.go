@@ -23,7 +23,8 @@ func HandleMessage(s *discordgo.Session, message *discordgo.MessageCreate) {
 		return
 	}
 
-	isATCSCCChannel := message.ChannelID == "544667260980297737" || message.ChannelID == "756596099103457301"
+	isATCSCCChannel := message.ChannelID == "544667260980297737" ||
+		message.ChannelID == "756596099103457301"
 	isSelf := s.State != nil && s.State.User != nil && message.Author.ID == s.State.User.ID
 
 	// ATCSCC channels intentionally ingest bot messages; filter other bot
@@ -133,7 +134,12 @@ func handleRepostChannel(
 	}
 }
 
-func handleReminderChannel(ctx context.Context, s *discordgo.Session, message *discordgo.MessageCreate, content string) {
+func handleReminderChannel(
+	ctx context.Context,
+	s *discordgo.Session,
+	message *discordgo.MessageCreate,
+	content string,
+) {
 	msgID, err := cache.GetReminderMessage(ctx, message.ChannelID)
 	if err != nil {
 		slog.ErrorContext(ctx, "Error getting reminder message from redis",
@@ -143,7 +149,12 @@ func handleReminderChannel(ctx context.Context, s *discordgo.Session, message *d
 
 		storedMsgID, ok := reminderMessages.Load(message.ChannelID)
 		if !ok || storedMsgID == "" {
-			slog.InfoContext(ctx, "No existing reminder message, creating", "channel_id", message.ChannelID)
+			slog.InfoContext(
+				ctx,
+				"No existing reminder message, creating",
+				"channel_id",
+				message.ChannelID,
+			)
 			sendMessage(ctx, s, message.ChannelID, content)
 
 			return
@@ -276,7 +287,11 @@ var atcsccFacilities = map[string]struct{}{
 	"KVOK": {},
 }
 
-func handleAtcsccChannels(ctx context.Context, s *discordgo.Session, message *discordgo.MessageCreate) {
+func handleAtcsccChannels(
+	ctx context.Context,
+	s *discordgo.Session,
+	message *discordgo.MessageCreate,
+) {
 	slog.InfoContext(ctx, "processing ATCSCC message", "message_id", message.ID)
 
 	parts := strings.FieldsFunc(message.Content, func(r rune) bool {
@@ -287,8 +302,7 @@ func handleAtcsccChannels(ctx context.Context, s *discordgo.Session, message *di
 		if _, ok := atcsccFacilities[word]; ok {
 			slog.InfoContext(ctx, "matched token", "word", word)
 
-			// For testing, use my test channel
-			_, err := helpers.ChannelMessageSend(s, "1423816312299196426", message.Content)
+			_, err := helpers.ChannelMessageSend(s, "756591476569276544", message.Content)
 			if err != nil {
 				slog.ErrorContext(ctx, "Error reposting ATCSCC message", "error", err)
 			}
