@@ -14,6 +14,8 @@ FROM gcr.io/distroless/static-debian13
 
 ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}
+# Pod memory limit is 50Mi; keep the Go heap below it.
+ENV GOMEMLIMIT=40MiB
 
 COPY --from=builder /app/dbot /
 
