@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	DefaultWidth  = 1600
-	DefaultHeight = 900
+	DefaultWidth  = 1280
+	DefaultHeight = 720
 )
 
 type Options struct {
@@ -254,35 +254,49 @@ func (c *canvas) regions(projection Projection, regions []StyledRegion) {
 	}
 }
 
+// borders batches every edge that shares a stroke colour and weight into one
+// Draw call, since each Draw scans the whole image.
 func (c *canvas) borders(projection Projection, borders []StyledLine) {
+	zau := make([][][2]float64, 0, len(borders))
+	neighbor := make([][][2]float64, 0, len(borders))
+	interior := make([][][2]float64, 0, len(borders))
+
 	for _, border := range borders {
 		pixels := project(projection, border.Points)
 
 		switch border.BorderType {
-		case "ZAU", "Neighbor":
-			c.pen.reset()
-			c.pen.addPolyline(pixels, borderWeight(border.BorderType))
-			c.pen.draw(borderColor)
+		case "ZAU":
+			zau = append(zau, pixels)
+		case "Neighbor":
+			neighbor = append(neighbor, pixels)
 		case "InteriorBoundary":
-			c.dashed(pixels, borderInteriorWeight, sectorStroke)
+			interior = append(interior, pixels)
 		default:
-			c.pen.reset()
-			c.pen.addPolyline(pixels, borderInteriorWeight)
-			c.pen.draw(sectorStroke)
+			neighbor = append(neighbor, pixels)
 		}
 	}
-}
 
-func borderWeight(borderType string) float64 {
-	if borderType == "ZAU" {
-		return borderZAUWeight
+	drawBorders := func(lines [][][2]float64, weight float64, stroke color.RGBA) {
+		if len(lines) == 0 {
+			return
+		}
+
+		c.pen.reset()
+
+		for _, pixels := range lines {
+			c.pen.addPolyline(pixels, weight)
+		}
+
+		c.pen.draw(stroke)
 	}
 
-	return borderNeighborWeight
+	drawBorders(zau, borderZAUWeight, borderColor)
+	drawBorders(neighbor, borderNeighborWeight, borderColor)
+	c.dashedBorders(interior, borderInteriorWeight, sectorStroke)
 }
 
-func (c *canvas) dashed(pixels [][2]float64, weight float64, stroke color.RGBA) {
-	if len(pixels) < 2 {
+func (c *canvas) dashedBorders(lines [][][2]float64, weight float64, stroke color.RGBA) {
+	if len(lines) == 0 {
 		return
 	}
 
@@ -292,36 +306,39 @@ func (c *canvas) dashed(pixels [][2]float64, weight float64, stroke color.RGBA) 
 	drawing := true
 	remaining := float64(borderDashLength)
 
-	for i := 0; i+1 < len(pixels); i++ {
-		start := pixels[i]
-		end := pixels[i+1]
+	for _, pixels := range lines {
+		for i := 0; i+1 < len(pixels); i++ {
+			start := pixels[i]
+			end := pixels[i+1]
 
-		deltaX := end[0] - start[0]
+			deltaX := end[0] - start[0]
 
-		deltaY := end[1] - start[1]
-		length := math.Hypot(deltaX, deltaY)
+			deltaY := end[1] - start[1]
+			length := math.Hypot(deltaX, deltaY)
 
-		if length == 0 {
-			continue
-		}
-
-		unitX, unitY := deltaX/length, deltaY/length
-
-		for length > 0 {
-			step := math.Min(length, remaining)
-			next := [2]float64{start[0] + unitX*step, start[1] + unitY*step}
-
-			if drawing {
-				c.pen.addSegment(start, next, half)
+			if length == 0 {
+				continue
 			}
 
-			start = next
-			length -= step
-			remaining -= step
+			unitX, unitY := deltaX/length, deltaY/length
 
-			if remaining <= 1e-6 {
-				drawing = !drawing
-				remaining = float64(borderDashLength)
+			for length > 0 {
+				step := math.Min(length, remaining)
+				next := [2]float64{start[0] + unitX*step, start[1] + unitY*step}
+
+				if drawing {
+					c.pen.addSegment(start, next, half)
+				}
+
+				start = next
+				length -= step
+				remaining -= step
+
+				if remaining <= 1e-6 {
+					drawing = !drawing
+
+					remaining = float64(borderDashLength)
+				}
 			}
 		}
 	}
