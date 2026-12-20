@@ -15,6 +15,7 @@ import (
 	zauapi "github.com/vzauartcc/dbot/internal/api"
 	"github.com/vzauartcc/dbot/internal/api/models"
 	"github.com/vzauartcc/dbot/internal/config"
+	"github.com/vzauartcc/dbot/internal/splitpost"
 	"github.com/vzauartcc/dbot/internal/telemetry"
 	helpers "github.com/vzauartcc/dbot/internal/utilities"
 	"go.opentelemetry.io/otel/attribute"
@@ -111,6 +112,56 @@ func SetReminderMessage(ctx context.Context, channelID string, messageID string)
 	return nil
 }
 
+func GetSplitMapMessage(ctx context.Context, channelID string) (string, error) {
+	if instance == nil || instance.client == nil {
+		return "", ErrNotConnected
+	}
+
+	result, err := instance.client.Get(ctx, "dbot:splitmap:"+channelID).Result()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return "", nil
+		}
+
+		return "", err
+	}
+
+	return result, nil
+}
+
+func SetSplitMapMessage(ctx context.Context, channelID, messageID string) error {
+	if instance == nil || instance.client == nil {
+		return ErrNotConnected
+	}
+
+	return instance.client.Set(ctx, "dbot:splitmap:"+channelID, messageID, 0).Err()
+}
+
+func GetSplitFingerprint(ctx context.Context, channelID string) (string, error) {
+	if instance == nil || instance.client == nil {
+		return "", ErrNotConnected
+	}
+
+	result, err := instance.client.Get(ctx, "dbot:splitfingerprint:"+channelID).Result()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return "", nil
+		}
+
+		return "", err
+	}
+
+	return result, nil
+}
+
+func SetSplitFingerprint(ctx context.Context, channelID, fingerprint string) error {
+	if instance == nil || instance.client == nil {
+		return ErrNotConnected
+	}
+
+	return instance.client.Set(ctx, "dbot:splitfingerprint:"+channelID, fingerprint, 0).Err()
+}
+
 func StartRedisQueue(s *discordgo.Session, cfg *config.Config) {
 	ctx := context.Background()
 	if instance != nil && instance.ctx != nil {
@@ -146,7 +197,7 @@ func StartRedisQueue(s *discordgo.Session, cfg *config.Config) {
 			continue
 		}
 
-		result, err := instance.client.BRPop(ctx, 0, "dbot:new_discord_user", "dbot:remove_discord_user", "dbot:update_user", "dbot:config_update", "dbot:student_assignment").
+		result, err := instance.client.BRPop(ctx, 0, "dbot:new_discord_user", "dbot:remove_discord_user", "dbot:update_user", "dbot:config_update", "dbot:student_assignment", "dbot:update_split").
 			Result()
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -176,6 +227,12 @@ func handleQueueMessage(ctx context.Context, s *discordgo.Session, queueName, da
 		return
 	}
 
+	if queueName == "dbot:update_split" {
+		handleSplitUpdate(ctx, s)
+
+		return
+	}
+
 	cfg, ok := models.GetConfig(guildID)
 	if !ok {
 		slog.InfoContext(ctx, "Skipping due to missing config", "queue", queueName)
@@ -201,6 +258,32 @@ func queueSpanAttributes(queueName string, payload string) []attribute.KeyValue 
 	return []attribute.KeyValue{
 		attribute.String("queue.name", queueName),
 		attribute.Int("queue.payload_bytes", len(payload)),
+	}
+}
+
+type SplitMapMessages struct{}
+
+func (SplitMapMessages) Previous(ctx context.Context, channelID string) (string, error) {
+	return GetSplitMapMessage(ctx, channelID)
+}
+
+func (SplitMapMessages) Save(ctx context.Context, channelID, messageID string) error {
+	return SetSplitMapMessage(ctx, channelID, messageID)
+}
+
+func (SplitMapMessages) Fingerprint(ctx context.Context, channelID string) (string, error) {
+	return GetSplitFingerprint(ctx, channelID)
+}
+
+func (SplitMapMessages) SaveFingerprint(ctx context.Context, channelID, fingerprint string) error {
+	return SetSplitFingerprint(ctx, channelID, fingerprint)
+}
+
+func handleSplitUpdate(ctx context.Context, s *discordgo.Session) {
+	err := splitpost.Post(ctx, s, splitpost.ChannelID, SplitMapMessages{}, true)
+	if err != nil {
+		slog.ErrorContext(ctx, "Error posting split maps", "error", err)
+		telemetry.RecordError(ctx, err, "post split maps failed")
 	}
 }
 

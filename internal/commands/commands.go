@@ -18,6 +18,7 @@ var AllCommands = []*discordgo.ApplicationCommand{
 	GiveRoles,
 	Ping,
 	Pirep,
+	SplitMap,
 	Staff,
 }
 
@@ -28,6 +29,7 @@ var CommandHandlers = map[string]HandlerFunc{
 	"giveroles":                 GetRolesHandler,
 	"ping":                      PingHandler,
 	"pirep":                     PirepHandler,
+	"splitmap":                  SplitMapHandler,
 	"staff":                     StaffHandler,
 }
 
