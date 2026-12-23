@@ -434,7 +434,7 @@ func handleUserAdd(
 			"member", strings.ReplaceAll(helpers.GetMemberName(member), "\n", ""),
 		)
 
-		err = helpers.GuildMemberRoleAdd(s, cfg.GuildID, user.ID, syncRole, nil)
+		err = helpers.GuildMemberRoleAdd(s, cfg.GuildID, user.ID, syncRole)
 		if err != nil {
 			slog.ErrorContext(ctx, "Error adding sync role during link event",
 				"member", helpers.GetMemberName(member),

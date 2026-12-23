@@ -51,7 +51,7 @@ func Post(ctx context.Context, s *discordgo.Session, channelID string, store Sto
 		}
 	}
 
-	attachments, err := attachments(geojson, ownership)
+	files, embeds, err := attachments(geojson, ownership)
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,9 @@ func Post(ctx context.Context, s *discordgo.Session, channelID string, store Sto
 	}
 
 	msg, err := helpers.ChannelMessageSendComplex(s, channelID, &discordgo.MessageSend{
-		Files: attachments,
+		Content: "Current Split",
+		Files:   files,
+		Embeds:  embeds,
 	})
 	if err != nil {
 		return err
@@ -121,31 +123,36 @@ func fetch(ctx context.Context) (splitmap.GeojsonResponse, splitmap.OwnershipRes
 func attachments(
 	geojson splitmap.GeojsonResponse,
 	ownership splitmap.OwnershipResponse,
-) ([]*discordgo.File, error) {
+) ([]*discordgo.File, []*discordgo.MessageEmbed, error) {
 	styler := splitmap.NewStyler(geojson, ownership)
 	opts := splitmap.DefaultOptions()
 
 	levels := []string{splitmap.LevelHigh, splitmap.LevelLow}
-	out := make([]*discordgo.File, 0, len(levels))
+	files := make([]*discordgo.File, 0, len(levels))
+	embeds := make([]*discordgo.MessageEmbed, 0, len(levels))
 
 	for _, level := range levels {
 		data, err := splitmap.RenderBytes(styler.Build(level), opts)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
-		out = append(out, &discordgo.File{
-			Name:        "sectors-" + level + ".png",
+		name := "sectors-" + level + ".png"
+		files = append(files, &discordgo.File{
+			Name:        name,
 			ContentType: "image/png",
 			Reader:      bytes.NewReader(data),
 		})
+		embeds = append(embeds, &discordgo.MessageEmbed{
+			Image: &discordgo.MessageEmbedImage{URL: "attachment://" + name},
+		})
 	}
 
-	if len(out) == 0 {
-		return nil, errNoSplitMapsRendered
+	if len(files) == 0 {
+		return nil, nil, errNoSplitMapsRendered
 	}
 
-	return out, nil
+	return files, embeds, nil
 }
 
 // fingerprintOf hashes the ownership payload. The geojson is static, so the
