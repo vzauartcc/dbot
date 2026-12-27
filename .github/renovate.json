@@ -1,17 +1,16 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests",
+    "config:best-practices",
+    "helpers:pinGitHubActionDigestsToSemver",
     "security:gomodIndirectSecurityUpdates"
   ],
   "timezone": "America/Chicago",
   "schedule": ["* 10-18 * * *"],
-  "dependencyDashboard": {
-    "enabled": true
-  },
+  "osvVulnerabilityAlerts": true,
   "prConcurrentLimit": 5,
-  "minimumReleaseAge": "21 days",
+  "prHourlyLimit": 0,
+  "minimumReleaseAge": "14 days",
   "internalChecksFilter": "strict",
   "packageRules": [
     {
@@ -30,6 +29,11 @@
       "groupName": "go toolchain version"
     },
     {
+      "description": "Only propose Go module versions compatible with our go directive",
+      "matchManagers": ["gomod"],
+      "constraintsFiltering": "strict"
+    },
+    {
       "description": "Group minor, patch, and digest updates for GitHub Actions",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
@@ -46,11 +50,21 @@
       "automerge": false
     },
     {
-      "description": "Group minor and patch updates together, but do not automerge",
+      "description": "Group minor and patch updates together (except the go directive), no automerge",
       "matchUpdateTypes": ["minor", "patch"],
       "matchManagers": ["gomod"],
+      "matchDepNames": ["!go"],
       "groupName": "all minor and patch updates",
       "automerge": false
+    },
+    {
+      "description": "discordgo is updated monthly by .github/workflows/update-discordgo.yml against the 0x00-sys fork master",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": [
+        "github.com/bwmarrin/discordgo",
+        "github.com/0x00-sys/discordgo"
+      ],
+      "enabled": false
     }
   ],
   "postUpdateOptions": ["gomodTidy"]
