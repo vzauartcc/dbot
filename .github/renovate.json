@@ -20,13 +20,23 @@
       "matchDepNames": ["go"],
       "rangeStrategy": "bump",
       "enabled": true,
-      "groupName": "go toolchain version"
+      "groupName": "go toolchain version",
+      "minimumGroupSize": 2
     },
     {
       "description": "Bump the golang Docker image, grouped with the go.mod directive",
       "matchManagers": ["dockerfile"],
       "matchDepNames": ["golang"],
-      "groupName": "go toolchain version"
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "groupName": "go toolchain version",
+      "minimumGroupSize": 2
+    },
+    {
+      "description": "golang image digest refreshes (alpine rebuilds) go out on their own",
+      "matchManagers": ["dockerfile"],
+      "matchDepNames": ["golang"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "golang image digest"
     },
     {
       "description": "Only propose Go module versions compatible with our go directive",
@@ -50,11 +60,43 @@
       "automerge": false
     },
     {
-      "description": "Group minor and patch updates together (except the go directive), no automerge",
+      "description": "Catch-all for Go modules that have no family group, no automerge",
       "matchUpdateTypes": ["minor", "patch"],
       "matchManagers": ["gomod"],
       "matchDepNames": ["!go"],
-      "groupName": "all minor and patch updates",
+      "groupName": "misc go modules",
+      "automerge": false
+    },
+    {
+      "description": "Group all OpenTelemetry Go modules (core, contrib, exporters, proto, auto), no automerge",
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["go.opentelemetry.io/**"],
+      "groupName": "opentelemetry go",
+      "automerge": false
+    },
+    {
+      "description": "Group golang.org/x modules (image, crypto, net, sys, text), no automerge",
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["golang.org/x/**"],
+      "groupName": "golang.org/x modules",
+      "automerge": false
+    },
+    {
+      "description": "Group gRPC, protobuf and genproto packages, no automerge",
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["google.golang.org/**", "github.com/grpc-ecosystem/**"],
+      "groupName": "google grpc and protobuf",
+      "automerge": false
+    },
+    {
+      "description": "go-redis is one module family (v9 client plus its internal deps), no automerge",
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/redis/**"],
+      "groupName": "go-redis",
       "automerge": false
     },
     {
