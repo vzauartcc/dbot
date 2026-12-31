@@ -9,7 +9,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/bwmarrin/discordgo"
-	"github.com/robfig/cron/v3"
+	cron "github.com/netresearch/go-cron"
 	"github.com/vzauartcc/dbot/internal/config"
 	"github.com/vzauartcc/dbot/internal/telemetry"
 	"go.opentelemetry.io/otel/attribute"
