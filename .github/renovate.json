@@ -107,6 +107,11 @@
         "github.com/0x00-sys/discordgo"
       ],
       "enabled": false
+    },
+    {
+      "description": "A year without a release is normal for Go modules; do not report abandonment",
+      "matchManagers": ["gomod"],
+      "abandonmentThreshold": null
     }
   ],
   "postUpdateOptions": ["gomodTidy"]
