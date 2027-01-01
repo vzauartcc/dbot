@@ -45,4 +45,4 @@ require (
 	google.golang.org/grpc v1.85.0 // indirect
 )
 
-replace github.com/bwmarrin/discordgo => github.com/0x00-sys/discordgo v0.0.0-20261119012443-493c857cf06d
+replace github.com/bwmarrin/discordgo => github.com/0x00-sys/discordgo v0.0.0-20261229163010-741bccfaaaff

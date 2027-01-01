@@ -1,5 +1,5 @@
-github.com/0x00-sys/discordgo v0.0.0-20261119012443-493c857cf06d h1:OWt12bJJJC7MyuTv1ED1iseDAOdMmemQh85m2ZmMI8E=
-github.com/0x00-sys/discordgo v0.0.0-20261119012443-493c857cf06d/go.mod h1:K7I5Gv/LbrhdPnE5SJNWpYsuW6bRiYY/kl+P1DsCU6c=
+github.com/0x00-sys/discordgo v0.0.0-20261229163010-741bccfaaaff h1:3Gsq7Q8HOeJENnORNAQF6udmoyazAW4+CbyNb7QhzvA=
+github.com/0x00-sys/discordgo v0.0.0-20261229163010-741bccfaaaff/go.mod h1:K7I5Gv/LbrhdPnE5SJNWpYsuW6bRiYY/kl+P1DsCU6c=
 github.com/bsm/ginkgo/v2 v2.12.0 h1:Ny8MWAHyOepLGlLKYmXG4IEkioBysk6GpaRTLC8zwWs=
 github.com/bsm/ginkgo/v2 v2.12.0/go.mod h1:SwYbGRRDovPVboqFv0tPTcG1sN61LM1Z4ARdbAV9g4c=
 github.com/bsm/gomega v1.27.10 h1:yeMWxP2pV2fG3FgAODIY8EiRE3dy0aeFYt4l7wh6yKA=
