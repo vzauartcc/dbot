@@ -9,7 +9,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/bwmarrin/discordgo"
-	"github.com/robfig/cron/v3"
+	cron "github.com/netresearch/go-cron"
 	"github.com/vzauartcc/dbot/internal/config"
 	"github.com/vzauartcc/dbot/internal/telemetry"
 	"go.opentelemetry.io/otel/attribute"
@@ -41,7 +41,15 @@ func SetupTasks(ctx context.Context, s *discordgo.Session, cfg *config.Config) *
 
 	manager.withSpanContext(baseCtx, "FetchBotConfigs", manager.FetchBotConfigs)
 
-	_, err = runner.AddFunc("5-59/10 * * * *", func() { manager.withSpanContext(baseCtx, "AutoGiveRoles", manager.AutoGiveRoles) })
+	registerTasks(ctx, baseCtx, runner, manager)
+
+	slog.InfoContext(ctx, "Tasks registered!")
+
+	return runner
+}
+
+func registerTasks(ctx, baseCtx context.Context, runner *cron.Cron, manager *Manager) {
+	_, err := runner.AddFunc("5-59/10 * * * *", func() { manager.withSpanContext(baseCtx, "AutoGiveRoles", manager.AutoGiveRoles) })
 	if err != nil {
 		slog.ErrorContext(ctx, "Error creating AutoGiveRoles task", "error", err)
 	}
@@ -65,10 +73,6 @@ func SetupTasks(ctx context.Context, s *discordgo.Session, cfg *config.Config) *
 	if err != nil {
 		slog.ErrorContext(ctx, "Error creating FetchBotConfigs task", "error", err)
 	}
-
-	slog.InfoContext(ctx, "Tasks registered!")
-
-	return runner
 }
 
 func (m *Manager) withSpanContext(ctx context.Context, name string, taskFn func(context.Context)) {
