@@ -2,6 +2,8 @@ package tasks
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -65,7 +67,8 @@ func testRunner() *cron.Cron {
 	}
 
 	runner := cron.New(cron.WithLocation(loc))
-	registerTasks(context.Background(), runner, context.Background(), &Manager{})
+
+	registerTasks(context.Background(), context.Background(), runner, &Manager{})
 
 	return runner
 }
@@ -84,14 +87,18 @@ func TestSetupTasksRegistration(t *testing.T) {
 	}
 
 	now := time.Now().In(loc)
+
 	for _, entry := range entries {
 		if entry.Schedule == nil {
 			t.Fatal("registered entry has nil schedule")
 		}
+
 		next := entry.Schedule.Next(now)
+
 		if next.IsZero() {
 			t.Error("registered entry never fires")
 		}
+
 		if got := next.Location().String(); got != "America/Chicago" {
 			t.Errorf("next fire time not in America/Chicago: %q", got)
 		}
@@ -121,29 +128,31 @@ func TestSetupTasksFireTimesMatchRobfigGolden(t *testing.T) {
 		},
 	}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
 			runner := testRunner()
 			entries := runner.Entries()
 
-			remaining := make(map[string][]string, len(tc.golden))
-			for spec, times := range tc.golden {
-				remaining[spec] = times
-			}
+			remaining := make(map[string][]string, len(testCase.golden))
+			maps.Copy(remaining, testCase.golden)
 
 			for _, entry := range entries {
-				got := nextFireTimes(entry.Schedule.Next, tc.from, 4)
+				got := nextFireTimes(entry.Schedule.Next, testCase.from, 4)
 
 				matched := ""
+
 				for spec, want := range remaining {
-					if equalStrings(got, want) {
+					if slices.Equal(got, want) {
 						matched = spec
+
 						break
 					}
 				}
+
 				if matched == "" {
 					t.Fatalf("no golden schedule matches fire times %v", got)
 				}
+
 				delete(remaining, matched)
 			}
 
@@ -156,22 +165,13 @@ func TestSetupTasksFireTimesMatchRobfigGolden(t *testing.T) {
 
 func nextFireTimes(next func(time.Time) time.Time, from time.Time, count int) []string {
 	out := make([]string, 0, count)
+
 	cur := from
+
 	for range count {
 		cur = next(cur)
 		out = append(out, cur.Format(layout))
 	}
-	return out
-}
 
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
+	return out
 }

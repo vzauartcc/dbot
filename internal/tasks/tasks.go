@@ -41,14 +41,14 @@ func SetupTasks(ctx context.Context, s *discordgo.Session, cfg *config.Config) *
 
 	manager.withSpanContext(baseCtx, "FetchBotConfigs", manager.FetchBotConfigs)
 
-	registerTasks(ctx, runner, baseCtx, manager)
+	registerTasks(ctx, baseCtx, runner, manager)
 
 	slog.InfoContext(ctx, "Tasks registered!")
 
 	return runner
 }
 
-func registerTasks(ctx context.Context, runner *cron.Cron, baseCtx context.Context, manager *Manager) {
+func registerTasks(ctx, baseCtx context.Context, runner *cron.Cron, manager *Manager) {
 	_, err := runner.AddFunc("5-59/10 * * * *", func() { manager.withSpanContext(baseCtx, "AutoGiveRoles", manager.AutoGiveRoles) })
 	if err != nil {
 		slog.ErrorContext(ctx, "Error creating AutoGiveRoles task", "error", err)
